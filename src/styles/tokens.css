@@ -1,0 +1,99 @@
+@font-face {
+  font-family: 'Geist Variable';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/geist/files/geist-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Geist Variable';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist Mono Variable';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Primitives: named by hue, used only by the roles below. */
+  --midnight-950: #06161a;
+  --midnight-900: #0b2026;
+  --midnight-800: #14313a;
+  --mist-100: #f3f6f1;
+  --mist-300: #b3c6c7;
+  --orange-400: #ff9d57;
+  --orange-300: #ffb47e;
+  --ember-950: #1f0f04;
+  --coral-300: #ff9483;
+  --amber-300: #f0ca74;
+  --green-300: #7fe0a3;
+  --cyan-200: #92ebf2;
+
+  /* Roles */
+  --color-bg: var(--midnight-950);
+  --color-glass: rgb(8 27 32 / 0.84);
+  --color-solid: var(--midnight-900);
+  --color-field: rgb(3 14 17 / 0.62);
+  --color-hover: rgb(243 246 241 / 0.08);
+  --color-border: rgb(224 244 244 / 0.16);
+  --color-border-control: rgb(224 244 244 / 0.44);
+  --color-text: var(--mist-100);
+  --color-text-muted: var(--mist-300);
+  --color-action: var(--orange-400);
+  --color-action-hover: var(--orange-300);
+  --color-on-action: var(--ember-950);
+  --color-fix: var(--coral-300);
+  --color-check: var(--amber-300);
+  --color-passed: var(--green-300);
+  --color-focus: var(--cyan-200);
+
+  /* Type: six sizes. Display and headline grow at 720px. */
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  --text-small: 0.875rem;
+  --text-body: 1rem;
+  --text-lead: 1.25rem;
+  --text-title: 1.75rem;
+  --text-headline: 1.75rem;
+  --text-display: 2.5rem;
+
+  /* 8px grid. 4px is the half step, only inside a control or text pair. */
+  --space-half: 4px;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-6: 48px;
+  --space-8: 64px;
+  --space-12: 96px;
+
+  --radius: 12px;
+  --control: 48px;
+  --page: 1280px;
+  --gutter: var(--space-2);
+  --header: 56px;
+
+  --enter: 200ms cubic-bezier(0.2, 0, 0, 1);
+  --press: 150ms ease-out;
+}
+
+@media (min-width: 720px) {
+  :root {
+    --text-headline: 2.5rem;
+    --text-display: 4.5rem;
+    --gutter: var(--space-4);
+    --header: 72px;
+  }
+}
