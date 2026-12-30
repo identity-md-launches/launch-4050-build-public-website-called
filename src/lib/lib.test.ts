@@ -38,6 +38,9 @@ describe('checklist', () => {
     ['after', contract({ after: 'yes', afterDetails: 'The owner calls open().' }), contract({ after: 'no' })],
     ['arg-type', contract({ args: [{ type: 'string', value: 'hi' }] }), contract({ args: [{ type: 'bool', value: 'true' }] })],
     ['arg-address', contract({ args: [{ type: 'address', value: '0x12' }] }), contract({ args: [{ type: 'address', value: ADDRESS }] })],
+    ['arg-type', contract({ args: [{ type: 'uint25', value: '1', custom: true }] }), contract({ args: [{ type: 'uint24', value: '86400', custom: true }] })],
+    ['arg-incomplete', contract({ args: [{ type: 'uint8', value: '' }] }), contract({ args: [{ type: 'uint8', value: '7' }] })],
+    ['arg-incomplete', contract({ args: [{ type: ' ', value: '7', custom: true }] }), contract({ args: [] })],
     ['service-address', contract({ services: 'some', servicesDetails: 'Feed at 0x12.' }), contract({ services: 'some', servicesDetails: `Feed at ${ADDRESS}.` })],
     ['arg-eth', contract({ needsEth: true }), contract({ needsEth: false })],
   ];
@@ -113,8 +116,14 @@ describe('formats', () => {
       `https://basescan.org/address/${ADDRESS}?tab=code`,
       `https://basescan.org/address/${ADDRESS}/`,
       `“${ADDRESS}”`,
+      // Names that look a little like hexadecimal, and numbers that are not addresses.
+      `Price feed\n${ADDRESS}`,
+      `Vault 2\n${ADDRESS}`,
+      `Facade24\n${ADDRESS}`,
+      `Registry: ${ADDRESS}\nChain ID: 11155111`,
+      `https://basescan.org/address/${ADDRESS}#a1b2c3d4e5f6a7b8c9`,
     ]) {
-      expect(hasBadAddress(ok)).toBe(false);
+      expect(hasBadAddress(ok), ok).toBe(false);
     }
     for (const bad of [
       ADDRESS.slice(0, -1),
@@ -126,8 +135,30 @@ describe('formats', () => {
       'Registry',
       `https://basescan.org/address/${ADDRESS.slice(0, -1)}#code`,
       `0x${'g'.repeat(40)}`,
+      // A valid address does not hide a malformed one.
+      ...[39, 38, 41, 20].flatMap((length) => {
+        const broken = 'aB3'.repeat(14).slice(0, length);
+        return [
+          `Registry: ${ADDRESS}\nTreasury: ${broken}`,
+          `Treasury: ${broken}\nRegistry: ${ADDRESS}`,
+          `Registry: ${ADDRESS}, Treasury: ${broken}`,
+          `Registry\n${ADDRESS}\r\nTreasury\r\n${broken}`,
+          `${ADDRESS}\n“${broken}”.`,
+          `${ADDRESS}\nTreasury ${broken}`,
+          `${ADDRESS}\nOx${broken}`,
+          `${ADDRESS}\nhttps://basescan.org/address/${broken}#code`,
+        ];
+      }),
+      `Registry: ${ADDRESS}\nTreasury: aB3aB3aB3`,
     ]) {
-      expect(hasBadAddress(bad)).toBe(true);
+      expect(hasBadAddress(bad), bad).toBe(true);
+    }
+  });
+  it('unsigned integer types', () => {
+    const flags = (type: string) => ids(contract({ args: [{ type, value: '1' }] })).includes('arg-type');
+    for (const ok of ['uint', 'uint8', 'uint24', ' uint24 ', 'uint160', 'uint256']) expect(flags(ok), ok).toBe(false);
+    for (const bad of ['uint0', 'uint08', 'uint7', 'uint264', 'uint24[]', 'Uint24', 'int24']) {
+      expect(flags(bad), bad).toBe(true);
     }
   });
 });
@@ -207,6 +238,12 @@ describe('brief', () => {
     expect(briefSections(site()).map((s) => s.heading)).toEqual(ORDER);
     expect(briefSections(contract()).map((s) => s.heading)).toEqual(ORDER);
   });
+  it('writes a custom constructor type as entered, and leaves blank rows out', () => {
+    const args = [{ type: 'uint24', value: '86400', custom: true }, { type: '', value: '' }, { type: '', value: ' ', custom: true }];
+    expect(briefText(contract({ args }))).toContain('Constructor values:\n- uint24: 86400\n\n');
+    expect(ids(contract({ args }))).toEqual([]);
+    expect(briefText(contract({ args: args.slice(1) }))).not.toContain('Constructor values');
+  });
   it('omits empty sections', () => {
     expect(briefText({ type: 'website', answers: emptyWebsite() })).toBe('');
     const empty = briefSections({ type: 'contract', answers: emptyContract() });
@@ -244,6 +281,9 @@ describe('drafts', () => {
   it('survives a round trip and rejects damaged data', () => {
     const draft = { ...emptyDraft('contract'), step: 4 };
     expect(parseDraft('contract', JSON.stringify(draft))).toEqual(draft);
+    const args = [{ type: 'uint8', value: '7' }, { type: '', value: '', custom: true }];
+    const withArgs = { ...draft, answers: { ...emptyContract(), args } };
+    expect(parseDraft('contract', JSON.stringify(withArgs))).toEqual(withArgs);
     expect(parseDraft('website', '{broken')).toEqual(emptyDraft('website'));
     expect(parseDraft('website', '{"answers":{"name":5,"x":"y"},"step":99}')).toEqual({
       ...emptyDraft('website'),

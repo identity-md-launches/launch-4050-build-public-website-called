@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { hasBadAddress, isContractCount, isSiteLabel } from '../lib/checks';
 import type { Field, FieldKey, Question } from '../lib/questions';
 import { isBlank } from '../lib/text';
@@ -21,6 +22,8 @@ const ARG_TYPES = {
   'Supported by IMD': ['address', 'uint256', 'uint128', 'uint64', 'uint32', 'uint8', 'bool', 'bytes32'],
   'Not supported by IMD': ['string', 'bytes', 'int256', 'array', 'struct'],
 };
+const CUSTOM = 'custom';
+const LISTED = new Set(Object.values(ARG_TYPES).flat());
 
 const FORMAT_ERRORS = {
   label: (value: string) =>
@@ -211,14 +214,19 @@ function Arguments({ args, needsEth, exampleId, onChange }: ArgumentsProps) {
     onChange({ args: args.map((arg, i) => (i === index ? { ...arg, ...patch } : arg)) });
 
   const add = () => {
-    onChange({ args: [...args, { type: '', value: '' }] });
-    requestAnimationFrame(() => document.getElementById(`arg-type-${args.length}`)?.focus());
+    // Focus moves at once. A frame later it could leave a field the person is already typing in.
+    flushSync(() => onChange({ args: [...args, { type: '', value: '' }] }));
+    document.getElementById(`arg-type-${args.length}`)?.focus();
   };
 
   const remove = (index: number) => {
     onChange({ args: args.filter((_, i) => i !== index) });
     requestAnimationFrame(() => document.getElementById('arg-add')?.focus());
   };
+
+  const isCustom = ({ type, custom }: ConstructorArg) => custom || (type !== '' && !LISTED.has(type));
+  const pick = (index: number, choice: string) =>
+    update(index, choice === CUSTOM ? { type: '', custom: true } : { type: choice, custom: false });
 
   return (
     <div className="stack-16">
@@ -231,8 +239,8 @@ function Arguments({ args, needsEth, exampleId, onChange }: ArgumentsProps) {
             <select
               id={`arg-type-${index}`}
               className="input"
-              value={arg.type}
-              onChange={(e) => update(index, { type: e.target.value })}
+              value={isCustom(arg) ? CUSTOM : arg.type}
+              onChange={(e) => pick(index, e.target.value)}
             >
               <option value="">Choose a type</option>
               {Object.entries(ARG_TYPES).map(([group, types]) => (
@@ -242,7 +250,26 @@ function Arguments({ args, needsEth, exampleId, onChange }: ArgumentsProps) {
                   ))}
                 </optgroup>
               ))}
+              <option value={CUSTOM}>Custom type</option>
             </select>
+            {isCustom(arg) && (
+              <div className="stack-8 enter">
+                <label htmlFor={`arg-custom-${index}`} className="label">
+                  Custom type {index + 1}
+                </label>
+                <input
+                  id={`arg-custom-${index}`}
+                  className="input"
+                  type="text"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={arg.type}
+                  aria-describedby={exampleId}
+                  onChange={(e) => update(index, { type: e.target.value, custom: true })}
+                />
+              </div>
+            )}
           </div>
           <div className="stack-8">
             <label htmlFor={`arg-value-${index}`} className="label">

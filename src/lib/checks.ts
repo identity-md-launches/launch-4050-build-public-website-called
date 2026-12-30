@@ -25,8 +25,18 @@ export const isContractCount = (text: string): boolean => /^[1-8]$/.test(text.tr
 /** Every word that starts like an address. Punctuation or the rest of a link ends it. */
 const addressWords = (text: string): string[] => text.match(/(?<![0-9a-z])0x\w*/gi) ?? [];
 
-/** 40 hexadecimal characters on their own: an address that lost its 0x. */
-const MISSING_PREFIX = /(?<!\w)[0-9a-f]{40}(?!\w)/i;
+/**
+ * An address that lost its 0x, and maybe some characters too: a long run of hexadecimal
+ * characters, or a shorter one with letters and digits after "Name:". Names such as "Price feed",
+ * "Vault 2" and "Chain ID: 11155111" are neither.
+ */
+const MISSING_PREFIX = [
+  /(?<!\w)(?:o?x)?[0-9a-f]{16,}(?!\w)/i,
+  /[:=]\s*["'`(<[“‘]*(?=\d*[a-f])(?=[a-f]*\d)[0-9a-f]{8,}(?!\w)/i,
+];
+
+/** The part of a link after its path, such as "#code", says nothing about the address. */
+const withoutLinkEndings = (text: string) => text.replace(/(\/[^\s?#]*)[?#]\S*/g, '$1');
 
 /**
  * True when the answer has no address, or any that is malformed. It judges the whole answer,
@@ -35,19 +45,32 @@ const MISSING_PREFIX = /(?<!\w)[0-9a-f]{40}(?!\w)/i;
 export function hasBadAddress(text: string): boolean {
   if (isBlank(text) || isNone(text)) return false;
   const words = addressWords(text);
-  return words.length === 0 || !words.every(isAddress) || MISSING_PREFIX.test(text);
+  if (words.length === 0 || !words.every(isAddress)) return true;
+  const rest = withoutLinkEndings(text);
+  return MISSING_PREFIX.some((pattern) => pattern.test(rest));
 }
 
-const UNSIGNED = /^uint\d*$/;
+/** uint, or uint8 to uint256 in steps of 8. */
+function isUnsigned(type: string): boolean {
+  const width = /^uint([1-9]\d*)?$/.exec(type);
+  if (!width) return false;
+  const bits = Number(width[1] ?? 256);
+  return bits <= 256 && bits % 8 === 0;
+}
+
+/** A row that was started has a type or a value. It needs both. */
+const isHalfFilled = ({ type, value }: ConstructorArg) => isBlank(type) !== isBlank(value);
 
 /** IMD contract-only launches take address, unsigned integer, bool and bytes32 values. */
-export function isSupportedArg({ type, value }: ConstructorArg): boolean {
-  const text = value.trim();
+export function isSupportedArg(arg: ConstructorArg): boolean {
+  const type = arg.type.trim();
+  const text = arg.value.trim();
+  if (type === '') return true; // A missing type has its own check.
   if (type === 'address') return true; // A malformed address has its own check.
-  if (UNSIGNED.test(type)) return text === '' || /^\d+$/.test(text.replace(/(?<=\d)[,_](?=\d)/g, ''));
+  if (isUnsigned(type)) return text === '' || /^\d+$/.test(text.replace(/(?<=\d)[,_](?=\d)/g, ''));
   if (type === 'bool') return text === '' || /^(?:true|false)$/i.test(text);
   if (type === 'bytes32') return text === '' || /^0x[0-9a-fA-F]{64}$/.test(text);
-  return type === '' && text === '';
+  return false;
 }
 
 /** Without https:// or a path, only a known ending counts, so "order.Then" is not a link. */
@@ -193,8 +216,17 @@ function contractChecks(a: ContractAnswers): Check[] {
       step: step('services'),
     });
   }
+  if (a.args.some(isHalfFilled)) {
+    checks.push({
+      id: 'arg-incomplete',
+      level: 'fix',
+      title: 'A constructor value is incomplete',
+      advice: 'Enter both a type and a value, or remove this row.',
+      step: step('args'),
+    });
+  }
   const badArgAddress = a.args.some(
-    ({ type, value }) => type === 'address' && !isBlank(value) && !isAddress(value.trim()),
+    ({ type, value }) => type.trim() === 'address' && !isBlank(value) && !isAddress(value.trim()),
   );
   if (badArgAddress) {
     checks.push({

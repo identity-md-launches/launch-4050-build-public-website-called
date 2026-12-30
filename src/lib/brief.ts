@@ -88,11 +88,11 @@ function websiteSections(a: WebsiteAnswers): BriefSection[] {
 }
 
 const argLine = ({ type, value }: ConstructorArg): string =>
-  `- ${type || 'type not given'}: ${tidy(value) || 'value not given'}`;
+  `- ${tidy(type) || 'type not given'}: ${tidy(value) || 'value not given'}`;
 
 function contractSections(a: ContractAnswers): BriefSection[] {
   const name = tidy(a.name);
-  const args = a.args.filter((arg) => arg.type || !isBlank(arg.value));
+  const args = a.args.filter((arg) => !isBlank(arg.type) || !isBlank(arg.value));
   return [
     section('Goal', [
       ['name', !!name && `Build the smart contracts for ${name}.`],

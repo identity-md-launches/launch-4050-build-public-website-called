@@ -16,7 +16,11 @@ function useFadingChecks(checks: Check[]): (Check & { leaving?: boolean })[] {
     previous.current = checks;
     if (removed.length === 0) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    setLeaving((items) => [...items, ...removed]);
+    // An item can clear again before its last fade ends. Only the newest copy stays.
+    setLeaving((items) => [
+      ...items.filter(({ id }) => !removed.some((item) => item.id === id)),
+      ...removed,
+    ]);
     window.setTimeout(
       () => setLeaving((items) => items.filter((item) => !removed.includes(item))),
       EXIT_MS,

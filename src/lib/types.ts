@@ -3,6 +3,8 @@ export type BriefType = 'website' | 'contract';
 export interface ConstructorArg {
   type: string;
   value: string;
+  /** The type is typed by hand instead of picked from the list. */
+  custom?: boolean;
 }
 
 export interface WebsiteAnswers {

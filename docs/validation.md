@@ -7,9 +7,9 @@ Checked on 30 December 2026 against the export in `dist/`, served from a subpath
 | Check | Command | Result |
 | --- | --- | --- |
 | Typecheck and production build | `npm run build` | Passed |
-| Unit tests | `npm test` | 73 of 73 passed |
-| Interactions, Chromium | `npm run check:interactions` | 14 of 14 passed |
-| Interactions, WebKit | `npm run check:interactions` | 14 of 14 passed |
+| Unit tests | `npm test` | 78 of 78 passed |
+| Interactions, Chromium | `npm run check:interactions` | 16 of 16 passed |
+| Interactions, WebKit | `npm run check:interactions` | 16 of 16 passed |
 | Text contrast from pixels | `npm run check:contrast` | Passed. Lowest pair 5.70:1. Home with the "Nothing to review yet" line, measured once with a temporary copy of the script: 5.32:1 |
 | Design probe (taste@1), Home at 320, 390 and 1440 wide | pinned `taste.mjs` | 16 of 16 passed |
 
@@ -17,6 +17,8 @@ The interaction checks cover:
 
 - Both flows at 360px wide, measuring every step for sideways scrolling and for controls under 44px. The guide, brief sheet and Review are measured the same way.
 - Every checklist rule triggering and clearing after the fix. "No token" raises nothing.
+- A custom constructor type surviving a refresh and reaching the brief as typed, and a half-filled row being flagged until it is completed.
+- A warning that clears several times within one fade showing as one row.
 - HTML and script tags in every field staying plain text.
 - Refresh keeping answers and edited text. Review without a draft going to Home.
 - Home saying why when Review has nothing to show, and staying quiet after a draft is deleted.
@@ -57,15 +59,29 @@ Where the brief and the guide or probe differ, the brief wins. The home headline
 | Report | Reproduced | Result |
 | --- | --- | --- |
 | Black hero in WebKit with reduced motion | No | No change to the ribbons. See below |
-| Missed links and wording in the instruction-link check | Yes | `src/lib/checks.ts:54`: any domain with a path, more bare endings, a colon before the link, curly quotes, "@" and Markdown links |
-| Visitor actions that mention a link were marked Needs fixing | Yes | `src/lib/checks.ts:84`: a phrase with a visitor as its subject is skipped |
-| A contract name above its address was called a wrong format | Yes | `src/lib/checks.ts:35`: the whole answer is judged, and a link's ending is not part of the address |
+| Missed links and wording in the instruction-link check | Yes | `src/lib/checks.ts:77`: any domain with a path, more bare endings, a colon before the link, curly quotes, "@" and Markdown links |
+| Visitor actions that mention a link were marked Needs fixing | Yes | `src/lib/checks.ts:107`: a phrase with a visitor as its subject is skipped |
+| A contract name above its address was called a wrong format | Yes | `src/lib/checks.ts:45`: the whole answer is judged, and a link's ending is not part of the address |
 | The live brief did not follow the answer | Yes | `src/lib/useFollowBrief.ts` |
 | The current step could sit below the edge of the list | Yes | `src/components/Workspace.tsx:70` |
 | Review without answers went to Home without a reason | Yes | `src/App.tsx:42`, `src/pages/Home.tsx:45` |
 | The first step said the brief is "beside" the question | Yes | `src/pages/Home.tsx:10` |
 
 The black hero did not appear in more than 100 loads, with and without reduced motion, in WebKit builds 2388, 2405 and 2413 from Playwright 1.65.0, 1.66.0 and 1.66.1, at 1440 and 390 wide, with one processor core, and with several rendering settings. With the still image blocked, the single frame stayed visible, so the canvas itself was painting. The interaction checks now read a screenshot pixel in both engines. They fail when the canvas is made black on purpose.
+
+## Second revision
+
+Each report was first reproduced against the previous export, in both engines.
+
+| Report | Reproduced | Result |
+| --- | --- | --- |
+| The constructor form could not record uint24 | Yes | `src/components/QuestionFields.tsx:227`: "Custom type" opens a labeled field in the same row. `src/lib/checks.ts:54` accepts only real unsigned widths, 8 to 256 in steps of 8, now that any type can be typed |
+| A valid address hid a malformed one without 0x | Yes | `src/lib/checks.ts:33`: a run of 16 or more hexadecimal characters, or 8 or more mixed letters and digits after "Name:", must be a full address |
+| A constructor type without a value got an all-clear | Yes | `src/lib/checks.ts:62`: a row with only a type or only a value is Needs fixing. Blank rows are ignored |
+| One cleared warning could show twice | Yes | `src/components/Checklist.tsx:20`: only the newest copy fades |
+| Text typed right after "Add a value" could be lost (found while testing, 4 of 40 fast runs in WebKit) | Yes | `src/components/QuestionFields.tsx:218`: focus moves with the click instead of one frame later |
+
+The changed row was reviewed against the guide on screenshots at 390 and 1280 wide: visible labels, the shared field style and focus ring, 48px controls and no sideways scrolling. No further defect was found.
 
 ## Choices made where the brief was open
 
@@ -82,4 +98,5 @@ The black hero did not appear in more than 100 loads, with and without reduced m
 - Clipboard access was simulated, both working and failing. The system clipboard was not read back.
 - The IMD launch link was checked for its address and new-tab behavior. The page itself was not opened.
 - The checklist finds patterns, not meaning. An unusual phrase that points to outside instructions can be missed. A line such as "Read the guide at docs.example.com" is flagged, because it could speak to the builder. "Visitors read the guide at docs.example.com" is not.
+- A malformed address is not noticed when it has no 0x, sits beside a valid address and also contains a character that is not hexadecimal, or is a very short fragment.
 - `og:image` is a relative path because the final address is not known. Some services need a full URL to show the image. Change it in `index.html` once the address is fixed.

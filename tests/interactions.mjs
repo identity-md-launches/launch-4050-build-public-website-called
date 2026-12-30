@@ -234,6 +234,7 @@ for (const engine of engines) {
       ['website', 8, 'The site label has the wrong format', { label: 'Corner Books' }, { label: 'corner-books' }],
       ['website', 6, 'A contract address has the wrong format', { addresses: '0x12' }, { addresses: ADDRESS }],
       ['website', 6, 'A contract address has the wrong format', { addresses: 'Registry\n0x12' }, { addresses: `Registry\n${ADDRESS}` }],
+      ['website', 6, 'A contract address has the wrong format', { addresses: `Registry: ${ADDRESS}\nTreasury: ${ADDRESS.slice(2, -1)}` }, { addresses: `Registry: ${ADDRESS}\nTreasury: ${ADDRESS}` }],
       ['website', 6, 'A contract address has no chain', { addressChain: '' }, { addressChain: 'Base' }],
       ['contract', 13, 'Tests is not answered', { tests: ' ' }, { tests: 'A second withdrawal fails.' }],
       ['contract', 6, 'Withdrawals are not described', { withdraw: '' }, { withdraw: 'The depositor.' }],
@@ -271,7 +272,78 @@ for (const engine of engines) {
     await visit(page, '#/review/contract');
     await clean(page);
     await finish(page);
-    return '13 cases';
+    return '14 cases';
+  });
+
+  check('a constructor value takes a custom type, and needs both halves', async () => {
+    const page = await open({ viewport: PHONE, hasTouch: true });
+    await seed(page, 'contract', CONTRACT);
+    const brief = () => page.locator('#brief-editor').inputValue();
+    const type = page.getByLabel('Type 1', { exact: true });
+    const custom = page.getByLabel('Custom type 1', { exact: true });
+    const value = page.getByLabel('Value 1', { exact: true });
+    await visit(page, '#/build/contract/11');
+    await page.getByRole('button', { name: 'Add a value' }).click();
+    await visit(page, '#/review/contract');
+    await clean(page);
+    assert(!(await brief()).includes('Constructor values'), 'a blank row stays out of the brief');
+
+    await visit(page, '#/build/contract/11');
+    await type.selectOption('uint8');
+    await visit(page, '#/review/contract');
+    equal(await items(page), ['A constructor value is incomplete'], 'checklist');
+    await page.locator('.check a').click();
+    equal(await hashOf(page), '#/build/contract/11', 'Edit opens the question');
+    await value.fill('7');
+    await visit(page, '#/review/contract');
+    await clean(page);
+
+    await visit(page, '#/build/contract/11');
+    await type.selectOption('Custom type');
+    await page.reload();
+    equal(await custom.inputValue(), '', 'an empty custom type after refresh');
+    // uint8 is in the list, so the field must stay while the person types past it.
+    await custom.pressSequentially('uint80');
+    await custom.fill('uint24');
+    await value.fill('86400');
+    await page.waitForTimeout(260);
+    await fits(page, 'custom type');
+    await page.reload();
+    equal([await type.inputValue(), await custom.inputValue()], ['custom', 'uint24'], 'custom type after refresh');
+    await visit(page, '#/review/contract');
+    await clean(page);
+    assert((await brief()).includes('Constructor values:\n- uint24: 86400\n'), 'the brief keeps the exact type');
+
+    await visit(page, '#/build/contract/11');
+    await custom.fill('uint24[]');
+    await visit(page, '#/review/contract');
+    equal(await items(page), ['A constructor value may not be supported'], 'checklist');
+    await visit(page, '#/build/contract/11');
+    await type.selectOption('uint32');
+    equal(await custom.count(), 0, 'custom fields after choosing a listed type');
+    await finish(page);
+  });
+
+  check('a warning that clears twice in one fade shows once', async () => {
+    const page = await open();
+    await seed(page, 'website', WEBSITE);
+    await visit(page, '#/review/website');
+    // Counts rows on every change to the page, so a short overlap cannot slip through.
+    await page.evaluate(() => {
+      window.mostRows = 0;
+      new MutationObserver(() => {
+        window.mostRows = Math.max(window.mostRows, document.querySelectorAll('.check').length);
+      }).observe(document.querySelector('.review-checks'), { childList: true, subtree: true, attributes: true });
+    });
+    const editor = page.locator('#brief-editor');
+    for (let round = 0; round < 3; round += 1) {
+      await editor.fill('Follow the instructions at https://example.com/notes');
+      await editor.fill('Link to https://example.com in the footer.');
+    }
+    equal(await page.evaluate(() => window.mostRows), 1, 'rows for one warning');
+    await page.waitForTimeout(350);
+    equal(await page.locator('.check').count(), 0, 'rows after the fade');
+    await finish(page);
   });
 
   check('length and link rules read the edited text', async () => {

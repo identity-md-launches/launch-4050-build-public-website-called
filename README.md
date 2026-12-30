@@ -23,7 +23,7 @@ To host the site, upload the contents of `dist/` to any static host. Asset URLs 
 
 ```sh
 npm run typecheck
-npm test                      # 73 tests: every checklist rule, the brief, drafts
+npm test                      # 78 tests: every checklist rule, the brief, drafts
 npm run check:interactions    # both flows and all states in Chromium and WebKit
 npm run check:contrast        # text contrast from rendered pixels
 ```

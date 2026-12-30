@@ -12,6 +12,7 @@ const readArgs = (value: unknown): ConstructorArg[] =>
     ? value.filter(isRecord).map((arg) => ({
         type: typeof arg.type === 'string' ? arg.type : '',
         value: typeof arg.value === 'string' ? arg.value : '',
+        ...(arg.custom === true && { custom: true }),
       }))
     : [];
 

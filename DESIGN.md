@@ -91,11 +91,12 @@ Text placed straight on the bright light needs `--color-text` and a soft shadow 
 | Button | `.button` with `.button-primary`, `.button-secondary` or `.button-quiet` | 48px tall. Scales to 0.96 when pressed. Works on `a` and `button` |
 | Text link | `.text-link` | Underlined, 44px target |
 | Field | `TextField` in `QuestionFields.tsx`, `.input` | Visible label or the question as label. Format errors replace the hint below the field and set `aria-invalid` |
+| Constructor row | `Arguments` in `QuestionFields.tsx`, `.arg` | Type list, value and Remove. "Custom type" adds a labeled field under the list for any other type, such as uint24. Stacked under 560px, one line above it. A new row takes focus at once |
 | Choice | `Choices` in `QuestionFields.tsx`, `.choice` | Native radio or checkbox. The whole 48px row is the target. Nothing is preselected |
 | Workspace | `Workspace.tsx` | The builder. `embedded` is the preview on Home |
 | Step | `.step` | Filled dot: answered. Open dot: needs an answer or a fix. Short line: optional and empty. The list scrolls to the current step |
 | Brief | `BriefView.tsx` | Plain text in a `pre`. Only new lines fade in. In the Workspace panel, a change scrolls into view at once unless the pointer or focus is in the panel (`useFollowBrief.ts`) |
-| Checklist | `Checklist.tsx` | Two groups, each item with a fix and an Edit link when an answer causes it |
+| Checklist | `Checklist.tsx` | Two groups, each item with a fix and an Edit link when an answer causes it. A cleared item fades out once, even if it clears again during the fade |
 | Dialog | `Dialog.tsx` | Native modal. `shape` is `card` or `sheet`. Escape and a click outside choose the option that changes nothing |
 
 Focus is a 2px `--color-focus` outline. A new page puts focus on its heading. A new question puts focus on its field with a mouse, or on its heading on a touch screen so the keyboard stays closed. Enter in a one-line field and Control or Command with Enter in a longer one go to the next question.
