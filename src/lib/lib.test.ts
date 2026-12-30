@@ -29,6 +29,7 @@ describe('checklist', () => {
   const rules: [string, Subject, Subject][] = [
     ['label', site({ label: 'Harbor Lane' }), site({ label: 'harbor-lane' })],
     ['address', site({ addresses: '0x1234', addressChain: 'Base' }), site({ addresses: ADDRESS, addressChain: 'Base' })],
+    ['address', site({ addresses: 'Registry\n0x1234', addressChain: 'Base' }), site({ addresses: `Registry\n${ADDRESS}`, addressChain: 'Base' })],
     ['address-chain', site({ addresses: ADDRESS }), site({ addresses: ADDRESS, addressChain: 'Base' })],
     ['withdraw', contract({ withdraw: '' }), contract({ withdraw: 'The depositor, at any time.' })],
     ['count', contract({ count: '9' }), contract({ count: '8' })],
@@ -101,7 +102,18 @@ describe('formats', () => {
     }
   });
   it('addresses', () => {
-    for (const ok of ['', 'None', ADDRESS, `Registry: ${ADDRESS}.`, `${ADDRESS}\n\n${ADDRESS}, ${ADDRESS}`]) {
+    for (const ok of [
+      '',
+      'None',
+      ADDRESS,
+      `Registry: ${ADDRESS}.`,
+      `${ADDRESS}\n\n${ADDRESS}, ${ADDRESS}`,
+      `Registry\n${ADDRESS}`,
+      `https://basescan.org/address/${ADDRESS}#code`,
+      `https://basescan.org/address/${ADDRESS}?tab=code`,
+      `https://basescan.org/address/${ADDRESS}/`,
+      `“${ADDRESS}”`,
+    ]) {
       expect(hasBadAddress(ok)).toBe(false);
     }
     for (const bad of [
@@ -110,6 +122,9 @@ describe('formats', () => {
       ADDRESS.slice(2),
       'shop.eth',
       `${ADDRESS}\n0x12`,
+      `${ADDRESS}\n${ADDRESS.slice(2)}`,
+      'Registry',
+      `https://basescan.org/address/${ADDRESS.slice(0, -1)}#code`,
       `0x${'g'.repeat(40)}`,
     ]) {
       expect(hasBadAddress(bad)).toBe(true);
@@ -129,6 +144,25 @@ describe('instructions kept outside the brief', () => {
     'Build it as described in spec.pdf',
     'See https://example.com for the instructions',
     'Follow the instructions in the README.',
+    'Follow the instructions at notion.so/spec',
+    'Follow the instructions at bit.ly/spec',
+    'Follow the instructions at notes.museum/spec',
+    'Follow the instructions at mybakery.example',
+    'Follow the instructions at this link: https://a.com/x',
+    'Follow the instructions at the following link: https://a.com/x',
+    'Follow the instructions at “https://a.com/x”',
+    'Follow the instructions at ‘a.com’',
+    'Follow the instructions at [the spec](https://a.com/x)',
+    'Do the tasks in “tasks.md”',
+    'Do the tasks in @tasks.md',
+    'Do the tasks in the file: tasks.md',
+    'Follow the instructions in the “README”',
+    'Follow [the plan](PLAN.md)',
+    // Lines for the builder, near a word for a visitor.
+    'Site for local customers\nFollow the instructions at https://a.com/x',
+    'Built for users as described in spec.pdf',
+    'Visitors read the news. Follow the instructions at https://a.com/x',
+    'Visitors read the guide at docs.example.com. Do the tasks in tasks.md',
   ])('flags %s', (text) => expect(outsideInstructions(text)).not.toBeNull());
 
   it.each([
@@ -142,6 +176,11 @@ describe('instructions kept outside the brief', () => {
     'Use the logo from https://example.com/logo.svg',
     'Read the opening hours. Prices are listed at https://example.com/prices',
     'Show the steps. Link to https://example.com',
+    'Visitors read the guide at docs.example.com',
+    'Visitors can use the checklist at example.org.',
+    'A visitor can complete the tasks in lesson.html',
+    'Users must be able to follow the steps at https://example.com/help',
+    'Do the tasks in order.Then stop.',
   ])('ignores %s', (text) => expect(outsideInstructions(text)).toBeNull());
 
   it('stays fast on long text', () => {
@@ -149,6 +188,7 @@ describe('instructions kept outside the brief', () => {
     outsideInstructions('follow the steps in the '.repeat(2000));
     outsideInstructions('a.'.repeat(20000));
     outsideInstructions('do '.repeat(20000));
+    outsideInstructions('follow the steps in ['.repeat(2000));
     expect(performance.now() - start).toBeLessThan(500);
   });
 });

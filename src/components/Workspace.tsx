@@ -1,9 +1,11 @@
 import type { KeyboardEvent, ReactNode } from 'react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { briefSections, briefText } from '../lib/brief';
 import { runChecks } from '../lib/checks';
 import { isTouched, questionsFor } from '../lib/questions';
+import { reveal } from '../lib/reveal';
 import { formatCount } from '../lib/text';
+import { useFollowBrief } from '../lib/useFollowBrief';
 import type { Subject } from '../lib/types';
 import { LIMITS, TYPE_NAMES } from '../lib/types';
 import { BriefView } from './BriefView';
@@ -48,6 +50,8 @@ export function Workspace(props: WorkspaceProps) {
   );
   const [sheetOpen, setSheetOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const stepsRef = useRef<HTMLElement>(null);
+  const briefRef = useFollowBrief(sections);
   const titleId = useId();
   const exampleId = useId();
 
@@ -61,6 +65,12 @@ export function Workspace(props: WorkspaceProps) {
     if (mounted.current && !embedded) window.scrollTo(0, 0);
     mounted.current = true;
   }, [step, embedded]);
+
+  // The step list scrolls on its own in a short window, so it follows the current step.
+  useLayoutEffect(() => {
+    const current = stepsRef.current?.querySelector('[aria-current="step"]');
+    if (current) reveal(stepsRef.current!, current.getBoundingClientRect());
+  }, [step]);
 
   const isLast = step === questions.length - 1;
   const count = `${formatCount(text.length)} of ${formatCount(LIMITS[subject.type])}`;
@@ -78,7 +88,7 @@ export function Workspace(props: WorkspaceProps) {
 
   return (
     <div ref={rootRef} className="panel workspace" data-embedded={embedded || undefined}>
-      <nav className="steps" aria-label={`${TYPE_NAMES[subject.type]} questions`}>
+      <nav ref={stepsRef} className="steps" aria-label={`${TYPE_NAMES[subject.type]} questions`}>
         <ol>
           {questions.map((item, index) => {
             const state = unfinished.has(index)
@@ -183,7 +193,13 @@ export function Workspace(props: WorkspaceProps) {
           <p className="small muted">{count} characters</p>
         </div>
         {notice}
-        <div className="live-brief-text" tabIndex={0} role="group" aria-label="Brief text">
+        <div
+          ref={briefRef}
+          className="live-brief-text"
+          tabIndex={0}
+          role="group"
+          aria-label="Brief text"
+        >
           <BriefView sections={sections} />
         </div>
       </section>

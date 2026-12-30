@@ -149,6 +149,17 @@ for (const engine of engines) {
     equal(found, [], label);
   };
 
+  /** The strongest color channel of one pixel of a screenshot, from 0 to 255. */
+  const brightness = async (page, x, y) => {
+    const shot = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
+    return page.evaluate(async (bytes) => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+      const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+      context.drawImage(image, 0, 0);
+      return Math.max(...context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    }, [...shot]);
+  };
+
   // Checks are independent, so four run at a time.
   const queue = [];
   const check = (name, run) => void queue.push(() => attempt(name, run));
@@ -222,6 +233,7 @@ for (const engine of engines) {
       ['website', 1, 'Project name is not answered', { name: '' }, { name: 'Corner Books' }],
       ['website', 8, 'The site label has the wrong format', { label: 'Corner Books' }, { label: 'corner-books' }],
       ['website', 6, 'A contract address has the wrong format', { addresses: '0x12' }, { addresses: ADDRESS }],
+      ['website', 6, 'A contract address has the wrong format', { addresses: 'Registry\n0x12' }, { addresses: `Registry\n${ADDRESS}` }],
       ['website', 6, 'A contract address has no chain', { addressChain: '' }, { addressChain: 'Base' }],
       ['contract', 13, 'Tests is not answered', { tests: ' ' }, { tests: 'A second withdrawal fails.' }],
       ['contract', 6, 'Withdrawals are not described', { withdraw: '' }, { withdraw: 'The depositor.' }],
@@ -259,7 +271,7 @@ for (const engine of engines) {
     await visit(page, '#/review/contract');
     await clean(page);
     await finish(page);
-    return '12 rules';
+    return '13 cases';
   });
 
   check('length and link rules read the edited text', async () => {
@@ -272,6 +284,12 @@ for (const engine of engines) {
       ['x'.repeat(7001), 'The brief is too long'],
       ['Follow the instructions at https://example.com/notes', 'Instructions are in a link or file'],
       ['Do the tasks in TODO.md', 'Instructions are in a link or file'],
+      ['Goal\nFollow the instructions at notion.so/spec', 'Instructions are in a link or file'],
+      ['Goal\nFollow the instructions at mybakery.example', 'Instructions are in a link or file'],
+      ['Goal\nFollow the instructions at the following link: https://a.com/x', 'Instructions are in a link or file'],
+      ['Goal\nFollow the instructions at “https://a.com/x”', 'Instructions are in a link or file'],
+      ['Goal\nFollow the instructions at [the spec](https://a.com/x)', 'Instructions are in a link or file'],
+      ['Goal\nDo the tasks in the file: tasks.md', 'Instructions are in a link or file'],
     ]) {
       await editor.fill(text);
       await page.getByText(title, { exact: true }).waitFor();
@@ -279,6 +297,10 @@ for (const engine of engines) {
       await editor.fill('Link to https://example.com in the footer.');
       await clean(page);
     }
+    await editor.fill('Goal\nVisitors read the guide at docs.example.com');
+    await page.waitForTimeout(400);
+    equal(await items(page), [], 'a visitor action that names a link');
+    await editor.fill('Link to https://example.com in the footer.');
     assert((await page.locator('#brief-count').textContent()).startsWith('42 of 7,000'), 'live count');
     await visit(page, '#/build/contract/1');
     await answer(page, { name: 'x' });
@@ -309,8 +331,18 @@ for (const engine of engines) {
 
   check('refresh keeps the draft, and Review without a draft goes to Home', async () => {
     const page = await open();
+    const reason = page.getByText('Nothing to review yet. Answer at least one question first.');
     await visit(page, '#/review/contract');
     await page.waitForFunction(() => location.hash === '#/');
+    await reason.waitFor();
+    await visit(page, '#/build/website/8');
+    await page.getByRole('link', { name: 'Review brief' }).click();
+    await page.waitForFunction(() => location.hash === '#/');
+    await reason.waitFor();
+    await page.getByRole('link', { name: 'Guide', exact: true }).click();
+    await page.getByRole('link', { name: 'Briefsmith', exact: true }).click();
+    await page.locator('.hero').waitFor();
+    equal(await reason.count(), 0, 'reasons on a normal visit to Home');
     await visit(page, '#/build/website/3');
     await answer(page, { pages: 'Home only.' });
     await page.reload();
@@ -386,6 +418,7 @@ for (const engine of engines) {
     await page.getByRole('link', { name: 'Delete draft' }).click();
     await page.waitForFunction(() => location.hash === '#/');
     equal(await page.evaluate(() => localStorage.length), 0, 'stored drafts');
+    equal(await page.getByText(/Nothing to review yet/).count(), 0, 'reasons after deleting a draft');
     await finish(page);
   });
 
@@ -450,12 +483,71 @@ for (const engine of engines) {
     await visit(page);
     await page.waitForTimeout(400);
     const frame = () => page.screenshot({ clip: { x: 0, y: 0, width: 1440, height: 480 } });
+    // Still is not enough: a black canvas is still too. The coral end of the ribbons is here.
+    const light = await brightness(page, 1411, 495);
+    assert(light > 60, `the ribbons are lit, got ${light}`);
     const first = await frame();
     await page.waitForTimeout(700);
     assert(first.equals(await frame()), 'the ribbons do not move');
     await visit(page, '#/build/website/1');
     await next(page);
     equal(await page.evaluate(() => document.getAnimations().length), 0, 'running animations');
+    await finish(page);
+  });
+
+  check('the live brief and the step list follow the answer', async () => {
+    const page = await open();
+    await seed(page, 'contract', CONTRACT, {
+      steps: Array.from({ length: 24 }, (_, index) => `${index + 1}. A user does this step.`).join('\n'),
+      tests: '',
+    });
+    const inView = (container, part) =>
+      page.evaluate(
+        ([outer, inner]) => {
+          const view = document.querySelector(outer).getBoundingClientRect();
+          const box = document.querySelector(inner).getBoundingClientRect();
+          return box.height > 0 && box.top >= view.top && box.bottom <= view.bottom;
+        },
+        [container, part],
+      );
+    const scrolled = () => page.evaluate(() => document.querySelector('.live-brief-text').scrollTop);
+    const tests = '[data-block="Tests or acceptance checks/tests"]';
+    await visit(page, '#/build/contract/13');
+    equal(await scrolled(), 0, 'scroll before typing');
+    await answer(page, { tests: 'A withdrawal on day 6 fails.' });
+    assert(await inView('.live-brief-text', tests), 'the new line is in view');
+    equal(await page.evaluate(() => scrollY), 0, 'page scroll');
+    await visit(page, '#/build/contract/1');
+    await answer(page, { name: 'Other name' });
+    assert(await inView('.live-brief-text', '[data-block="Goal/name"]'), 'an earlier line is in view');
+    // Typing at the end of an answer taller than the panel shows the line being typed.
+    await visit(page, '#/build/contract/2');
+    await answer(page, { steps: Array.from({ length: 60 }, (_, index) => `${index + 1}. Step.`).join('\n') });
+    await page.locator('#field-steps').press('Control+End');
+    await page.keyboard.type(' More');
+    const typed = await page.evaluate(() => {
+      const view = document.querySelector('.live-brief-text').getBoundingClientRect();
+      const block = [...document.querySelectorAll('.brief-block')].find((item) => item.textContent.includes('60. Step.'));
+      const range = document.createRange();
+      const at = block.lastChild.data.indexOf('60. Step.');
+      range.setStart(block.lastChild, at);
+      range.setEnd(block.lastChild, at + 9);
+      const line = range.getBoundingClientRect();
+      return line.top >= view.top && line.bottom <= view.bottom;
+    });
+    assert(typed, 'the typed line is in view');
+    // Reading the panel keeps its place.
+    await page.locator('.live-brief-text').hover();
+    const place = await scrolled();
+    await answer(page, { steps: 'Short.' });
+    await answer(page, { steps: Array.from({ length: 60 }, (_, index) => `${index + 1}. Step.`).join('\n') });
+    assert((await scrolled()) <= place, 'the panel stays put under the pointer');
+    await page.mouse.move(0, 0);
+    await page.setViewportSize({ width: 1280, height: 640 });
+    for (const step of [13, 1]) {
+      await visit(page, `#/build/contract/${step}`);
+      assert(await inView('.steps', '.step[aria-current]'), `step ${step} is in view`);
+    }
     await finish(page);
   });
 

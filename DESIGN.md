@@ -34,7 +34,7 @@ Primitives are named by hue and used only by the role tokens. Components use rol
 
 State never depends on color alone. Needs fixing is a filled diamond, Worth checking is an open circle, and both have a written heading.
 
-Measured contrast is in `docs/validation.md`. The lowest pair found is 5.70:1.
+Measured contrast is in `docs/validation.md`. The lowest pair found is 5.32:1, for the notes under the home buttons.
 
 ## Typography
 
@@ -93,8 +93,8 @@ Text placed straight on the bright light needs `--color-text` and a soft shadow 
 | Field | `TextField` in `QuestionFields.tsx`, `.input` | Visible label or the question as label. Format errors replace the hint below the field and set `aria-invalid` |
 | Choice | `Choices` in `QuestionFields.tsx`, `.choice` | Native radio or checkbox. The whole 48px row is the target. Nothing is preselected |
 | Workspace | `Workspace.tsx` | The builder. `embedded` is the preview on Home |
-| Step | `.step` | Filled dot: answered. Open dot: needs an answer or a fix. Short line: optional and empty |
-| Brief | `BriefView.tsx` | Plain text in a `pre`. Only new lines fade in |
+| Step | `.step` | Filled dot: answered. Open dot: needs an answer or a fix. Short line: optional and empty. The list scrolls to the current step |
+| Brief | `BriefView.tsx` | Plain text in a `pre`. Only new lines fade in. In the Workspace panel, a change scrolls into view at once unless the pointer or focus is in the panel (`useFollowBrief.ts`) |
 | Checklist | `Checklist.tsx` | Two groups, each item with a fix and an Edit link when an answer causes it |
 | Dialog | `Dialog.tsx` | Native modal. `shape` is `card` or `sheet`. Escape and a click outside choose the option that changes nothing |
 

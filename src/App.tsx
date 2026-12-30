@@ -34,13 +34,24 @@ export function App() {
   }));
   const [storageOk, setStorageOk] = useState(canStore);
 
-  // Review without a draft goes to Home.
+  // Review without a draft goes to Home, which says why. Deleting a draft on Review also ends
+  // here, and needs no explanation.
   const asked = useMemo(() => parseHash(hash), [hash]);
   const noDraft = asked.page === 'review' && !hasAnswers(drafts[asked.type]);
   const route: Route = noDraft ? { page: 'home' } : asked;
+  const [nothingToReview, setNothingToReview] = useState(false);
+  const lastRoute = useRef(route);
   useEffect(() => {
-    if (noDraft) replace(homeHash);
-  }, [noDraft]);
+    const last = lastRoute.current;
+    lastRoute.current = route;
+    if (asked.page === 'review' && noDraft) {
+      setNothingToReview(!(last.page === 'review' && last.type === asked.type));
+      replace(homeHash);
+    } else if (route.page !== 'home') {
+      setNothingToReview(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, noDraft]);
 
   const update = (type: BriefType, change: (draft: Draft) => Draft) => {
     const next = change(drafts[type]);
@@ -109,7 +120,13 @@ export function App() {
         </nav>
       </header>
 
-      {route.page === 'home' && <Home website={drafts.website} contract={drafts.contract} />}
+      {route.page === 'home' && (
+        <Home
+          website={drafts.website}
+          contract={drafts.contract}
+          nothingToReview={nothingToReview}
+        />
+      )}
       {route.page === 'guide' && <Guide />}
       {route.page === 'build' && (
         <Build

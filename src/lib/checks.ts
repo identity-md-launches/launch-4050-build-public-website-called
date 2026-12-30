@@ -22,22 +22,20 @@ export const isAddress = (text: string): boolean => ADDRESS.test(text);
 export const isSiteLabel = (text: string): boolean => SITE_LABEL.test(text.trim());
 export const isContractCount = (text: string): boolean => /^[1-8]$/.test(text.trim());
 
-/** Every word that starts like an address, without the punctuation around it. */
-const addressWords = (text: string): string[] =>
-  (text.match(/(?<![0-9a-z])0x[^\s,;()[\]<>"'`]*/gi) ?? []).map((word) =>
-    word.replace(/[.:!?]+$/, ''),
-  );
+/** Every word that starts like an address. Punctuation or the rest of a link ends it. */
+const addressWords = (text: string): string[] => text.match(/(?<![0-9a-z])0x\w*/gi) ?? [];
 
-/** True when a line of the address answer has no address, or one that is malformed. */
+/** 40 hexadecimal characters on their own: an address that lost its 0x. */
+const MISSING_PREFIX = /(?<!\w)[0-9a-f]{40}(?!\w)/i;
+
+/**
+ * True when the answer has no address, or any that is malformed. It judges the whole answer,
+ * because a contract's name may sit on the line above its address.
+ */
 export function hasBadAddress(text: string): boolean {
   if (isBlank(text) || isNone(text)) return false;
-  return text
-    .split('\n')
-    .filter((line) => !isBlank(line))
-    .some((line) => {
-      const words = addressWords(line);
-      return words.length === 0 || !words.every(isAddress);
-    });
+  const words = addressWords(text);
+  return words.length === 0 || !words.every(isAddress) || MISSING_PREFIX.test(text);
 }
 
 const UNSIGNED = /^uint\d*$/;
@@ -52,16 +50,19 @@ export function isSupportedArg({ type, value }: ConstructorArg): boolean {
   return type === '' && text === '';
 }
 
+/** Without https:// or a path, only a known ending counts, so "order.Then" is not a link. */
 const LINK =
-  '(?:(?:https?|ipfs|ftp):\\/\\/\\S+|www\\.\\S+|(?:[a-z0-9-]+\\.)+(?:com|org|net|io|xyz|fun|eth|dev|app|co|ai|me|gg|page|site|link|limo)\\b(?:\\/\\S*)?)';
+  '(?:(?:https?|ipfs|ftp):\\/\\/\\S+|www\\.\\S+|(?:[a-z0-9-]+\\.)+(?:[a-z]{2,}\\/\\S+|(?:com|org|net|io|xyz|fun|eth|dev|app|co|ai|me|gg|page|site|link|limo|so|ly|info|cloud|tech|example)\\b))';
 const FILE =
-  '(?:[\\w./~-]*[\\w-]\\.(?:md|mdx|txt|pdf|docx?|rtf|odt|json|ya?ml|toml|html?|csv|xlsx?|sol|tsx?|jsx?|mjs|py|sh)\\b|(?:readme|agents|todo|claude)\\b(?=\\s+file|[.,;)]|\\s*$))';
-const TARGET = `["'\`(<\\[]*(?:${LINK}|${FILE})`;
+  '(?:[\\w./~-]*[\\w-]\\.(?:md|mdx|txt|pdf|docx?|rtf|odt|json|ya?ml|toml|html?|csv|xlsx?|sol|tsx?|jsx?|mjs|py|sh)\\b|(?:readme|agents|todo|claude)\\b(?=\\s+file|[.,;)"”]|\\s*$))';
+/** What may stand before a link or file name: quotes, brackets, "@" or the text of a Markdown link. */
+const OPENING = '(?:\\[[^\\]\\n]{0,120}\\]\\()?["\'`(<\\[“”‘’@]*';
+const TARGET = `${OPENING}(?:${LINK}|${FILE})`;
 const VERB =
   '(?:follow|do|complete|perform|execute|carry\\s+out|implement|read|use|apply|obey|run|finish|build)';
 const NOUN =
   '(?:instructions?|steps?|tasks?|directions?|spec|specs|specifications?|requirements?|brief|guide|guidelines?|prompt|plan|to-?dos?|checklist|everything|work)';
-const FILLER = '(?:[\\w-]+\\s+){0,3}?';
+const FILLER = '(?:[\\w-]+:?\\s+){0,3}?';
 const PLACE = '(?:at|in|from|on|inside|under|of|here)';
 
 const OUTSIDE_INSTRUCTIONS = [
@@ -70,19 +71,27 @@ const OUTSIDE_INSTRUCTIONS = [
   // "do what <link> says", "follow the page at <link>"
   `\\b(?:do\\s+what|do\\s+as|follow\\s+(?:the|this|that|my|our)\\s+(?:link|page|file|document|doc|website))\\s+${FILLER}${TARGET}`,
   // "follow README.md"
-  `\\b(?:follow|execute|implement|obey)\\s+(?:the\\s+|my\\s+|our\\s+)?["'\`(<\\[]*${FILE}`,
+  `\\b(?:follow|execute|implement|obey)\\s+(?:the\\s+|my\\s+|our\\s+)?${OPENING}${FILE}`,
   // "as described in <file>"
   `\\bas\\s+(?:described|specified|outlined|explained|detailed|instructed|written|set\\s+out)\\s+${PLACE}\\s+${FILLER}${TARGET}`,
   // "see <link> for the instructions"
   `\\b(?:see|check|open|read|visit)\\s+${TARGET}\\s+for\\s+${FILLER}${NOUN}`,
 ].map((source) => new RegExp(source, 'gi'));
 
+/** "Do not", just before a phrase. */
+const DENIED = /\b(?:not|never|don['’]t)\s+$/i;
+/** "Visitors can", just before a phrase: it says what the site is for, not how to build it. */
+const VISITOR =
+  /\b(?:visitors?|users?|people|customers?|readers?|members?|anyone|everyone|they)(?:[ \t]+(?:can|must|should|may|will))?(?:[ \t]+be[ \t]+able[ \t]+to)?[ \t]+$/i;
+
 /** Finds a phrase that sends the builder to a link or file for its instructions. */
 export function outsideInstructions(text: string): string | null {
   for (const pattern of OUTSIDE_INSTRUCTIONS) {
     for (const match of text.matchAll(pattern)) {
-      const before = text.slice(Math.max(0, match.index - 16), match.index);
-      if (!/\b(?:not|never|don['’]t)\s+$/i.test(before)) return match[0].replace(/\s+/g, ' ');
+      const before = text.slice(Math.max(0, match.index - 48), match.index);
+      // "Built for users as described in spec.pdf" still speaks to the builder.
+      const visitorActs = VISITOR.test(before) && !/^as\b/i.test(match[0]);
+      if (!visitorActs && !DENIED.test(before)) return match[0].replace(/\s+/g, ' ');
     }
   }
   return null;

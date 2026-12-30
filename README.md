@@ -23,7 +23,7 @@ To host the site, upload the contents of `dist/` to any static host. Asset URLs 
 
 ```sh
 npm run typecheck
-npm test                      # 49 tests: every checklist rule, the brief, drafts
+npm test                      # 73 tests: every checklist rule, the brief, drafts
 npm run check:interactions    # both flows and all states in Chromium and WebKit
 npm run check:contrast        # text contrast from rendered pixels
 ```
@@ -47,6 +47,7 @@ Results, the design review and known limits are in [docs/validation.md](docs/val
 | `src/lib/checks.ts` | Every checklist rule |
 | `src/lib/samples.ts` | The example projects on Home and in the guide |
 | `src/lib/storage.ts` | Reading and writing drafts |
+| `src/lib/useFollowBrief.ts`, `src/lib/reveal.ts` | Keeping the changed line and the current step in view |
 | `src/lib/ribbons.ts` | The moving light behind the pages |
 | `src/pages/`, `src/components/` | Pages and shared parts |
 | `src/styles/` | Tokens, base type, components and page layout |

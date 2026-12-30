@@ -7,12 +7,19 @@ import type { Draft, Subject } from '../lib/types';
 import { hasAnswers } from '../lib/types';
 
 const STEPS = [
-  ['Answer', 'Answer one plain question at a time. Your brief takes shape beside it.'],
+  ['Answer', 'Answer one plain question at a time. Your brief takes shape as you go.'],
   ['Review', 'Edit the full text. A checklist points out common problems and how to fix them.'],
   ['Copy to IMD', 'Copy the brief and paste it into IMD. You submit and pay there, not here.'],
 ] as const;
 
-export function Home({ website, contract }: { website: Draft; contract: Draft }) {
+interface HomeProps {
+  website: Draft;
+  contract: Draft;
+  /** The visitor asked for Review and landed here, because no question has an answer. */
+  nothingToReview: boolean;
+}
+
+export function Home({ website, contract, nothingToReview }: HomeProps) {
   const saved = [
     hasAnswers(website) && 'Website',
     hasAnswers(contract) && 'Smart contract',
@@ -34,6 +41,9 @@ export function Home({ website, contract }: { website: Draft; contract: Draft })
           </a>
         </div>
         <div className="hero-notes small">
+          {nothingToReview && (
+            <p role="status">Nothing to review yet. Answer at least one question first.</p>
+          )}
           <p>Briefsmith covers websites and contracts without a token.</p>
           {saved.length > 0 && (
             <p>
