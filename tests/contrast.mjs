@@ -10,13 +10,25 @@ const { chromium } = await loadPlaywright();
 const site = await serve('dist');
 const browser = await chromium.launch();
 const MOMENTS = [0, 25, 60, 95, 140];
-const PAGES = ['#/', '#/build/website/6', '#/build/contract/6', '#/review/website', '#/guide'];
+const PAGES = [
+  ['#/'],
+  // The templates without a draft, scrolled up to the brightest part of the light.
+  ['#/', { drafts: {}, show: '#templates-title' }],
+  ['#/template/escrow', { drafts: {} }],
+  ['#/build/website/1', { drafts: {} }],
+  ['#/build/website/6'],
+  ['#/build/contract/1'],
+  ['#/build/contract/6'],
+  ['#/review/website'],
+  ['#/shared/broken'],
+  ['#/guide'],
+];
 const DRAFTS = {
   website: { answers: { name: 'Corner Books', label: 'Not Valid', addresses: '0x12' } },
-  contract: { answers: { name: 'Time Lock', funds: 'yes', admin: 'some', adminDetails: 'Pause.' } },
+  contract: { answers: { name: 'Time Lock', funds: 'yes', admin: 'some', adminDetails: 'Pause.' }, template: 'escrow' },
 };
 
-const measure = async (width, height, hash) => {
+const measure = async (width, height, hash, { drafts = DRAFTS, show } = {}) => {
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
   await context.addInitScript(([drafts]) => {
     for (const [type, draft] of Object.entries(drafts)) {
@@ -26,7 +38,7 @@ const measure = async (width, height, hash) => {
     WebGLRenderingContext.prototype.uniform1f = function (place, value) {
       return set.call(this, place, value + Number(sessionStorage.moment ?? 0));
     };
-  }, [DRAFTS]);
+  }, [drafts]);
   const page = await context.newPage();
   const lowest = [];
   for (const moment of MOMENTS) {
@@ -34,15 +46,26 @@ const measure = async (width, height, hash) => {
     await page.evaluate((value) => (sessionStorage.moment = value), moment);
     await page.reload();
     await page.evaluate(() => document.fonts.ready);
+    if (show) await page.locator(show).evaluate((element) => window.scrollTo(0, element.getBoundingClientRect().top - 24));
     await page.waitForTimeout(150);
     const lines = await page.evaluate(() => {
       const found = [];
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      /** Lines scrolled out of a container are not on screen, though they still have a place. */
+      const clipped = (element, y) => {
+        for (let box = element.parentElement; box; box = box.parentElement) {
+          if (getComputedStyle(box).overflowY !== 'auto') continue;
+          const { top, bottom } = box.getBoundingClientRect();
+          if (y < top || y > bottom) return true;
+        }
+        return false;
+      };
       const add = (element, rects, text) => {
         const style = getComputedStyle(element);
         for (const { left, top, width: w, height: h } of rects) {
           const onTop = document.elementFromPoint(left + w / 2, top + h / 2);
           if (!onTop || !(element.contains(onTop) || onTop.contains(element))) continue;
+          if (clipped(element, top) || clipped(element, top + h)) continue;
           if (w < 4 || h < 4 || left < 0 || top < 0 || left + w > innerWidth || top + h > innerHeight) continue;
           const large = parseFloat(style.fontSize) >= 24 || (parseFloat(style.fontSize) >= 18.66 && style.fontWeight >= 700);
           found.push({ left, top, w, h, color: style.color, large, text: text.trim().slice(0, 40) });
@@ -93,12 +116,12 @@ const measure = async (width, height, hash) => {
   const failing = lowest.filter(({ ratio, large }) => ratio < (large ? 3 : 4.5));
   const worst = lowest.sort((a, b) => a.ratio - b.ratio)[0];
   console.log(
-    `${failing.length ? 'FAIL' : 'pass'}  ${width}  ${hash.padEnd(20)} ${lowest.length} lines, lowest ${worst.ratio.toFixed(2)}:1 "${worst.text}" at ${worst.moment}s`,
+    `${failing.length ? 'FAIL' : 'pass'}  ${width}  ${`${hash} ${show ?? ''}`.padEnd(24)} ${lowest.length} lines, lowest ${worst.ratio.toFixed(2)}:1 "${worst.text}" at ${worst.moment}s`,
   );
   return failing.length;
 };
 
-const jobs = PAGES.flatMap((hash) => [[1440, 900, hash], [390, 844, hash]]);
+const jobs = PAGES.flatMap((page) => [[1440, 900, ...page], [390, 844, ...page]]);
 let failures = 0;
 await Promise.all(
   Array.from({ length: 4 }, async () => {

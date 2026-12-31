@@ -9,7 +9,7 @@ export const isBlank = (text: string): boolean => text.trim() === '';
 export const tidy = (text: string): string =>
   text
     .replace(/\r\n?/g, '\n')
-    .replace(/[ \t]+$/gm, '')
+    .replace(/(?<![ \t])[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 

@@ -7,7 +7,7 @@ This describes what the source implements. Tokens live in `src/styles/tokens.css
 Briefsmith is for people who want to order a website or a smart contract from IMD and may not be technical. The site has one visual idea: silky ribbons of light behind dark glass. Everything on the glass is plain and precise, so the light carries the atmosphere and the text carries the work.
 
 - One glass panel per task. Parts inside it are divided by thin lines, never by more cards.
-- Home gets the light at full strength. Builder, Review and Guide get it dimmed.
+- Home gets the light at full strength. Builder, Review, Guide and a shared brief get it dimmed.
 - The orange fill marks the next step. On Home, Website and Smart contract share it because they are equal choices, and the preview shows its own Next.
 
 ## Colors
@@ -34,7 +34,7 @@ Primitives are named by hue and used only by the role tokens. Components use rol
 
 State never depends on color alone. Needs fixing is a filled diamond, Worth checking is an open circle, and both have a written heading.
 
-Measured contrast is in `docs/validation.md`. The lowest pair found is 5.32:1, for the notes under the home buttons.
+Measured contrast is in `docs/validation.md`. The lowest pair found is 5.21:1, for the footer over the light on a phone.
 
 ## Typography
 
@@ -63,6 +63,10 @@ Spacing follows an 8px grid: `--space-1` 8, `--space-2` 16, `--space-3` 24, `--s
 | 720px and up | Question and live brief side by side, each scrolling on its own | Checklist above editor | Weak beside good. The weak one stays in view |
 | 1080px and up | Step list, question, live brief | Editor beside a 416px checklist | Same |
 
+The templates on Home are one panel. Under 720px they are a single column. From 720px each group has two columns, and from 1080px Websites takes two columns and Contracts the third, with rows that line up.
+
+What sits above the Builder (the template button and one line about the draft) is subtracted from its height through `--picker` and `--note` on `.work-page`, so Back and Next stay on the first screen of a laptop.
+
 A window shorter than 520px, such as a phone on its side or a keyboard that takes half the screen, keeps the phone layout with a one-row dock. In Chromium the dock stays above the on-screen keyboard. In Safari the keyboard covers it.
 
 The page never scrolls sideways. Brief text wraps anywhere, so long addresses fit.
@@ -78,7 +82,7 @@ There are no drop shadows. Depth comes from the light, the translucent glass ove
 - The canvas draws at half size or less, 30 frames a second on Home and 15 elsewhere. On a device that cannot keep up it draws a quarter of the pixels, 10 times a second.
 - It stops when the tab is hidden, when it is scrolled away, and with reduced motion. Without WebGL the still image remains.
 
-Text placed straight on the bright light needs `--color-text` and a soft shadow like `.hero-notes::before`.
+Text placed straight on the bright light needs `--color-text` and a soft shadow: `.hero-notes::before` for centered lines, `.template-intro::before` for a block at the left edge.
 
 ## Shapes
 
@@ -89,15 +93,20 @@ Text placed straight on the bright light needs `--color-text` and a soft shadow 
 | Component | Source | Notes |
 | --- | --- | --- |
 | Button | `.button` with `.button-primary`, `.button-secondary` or `.button-quiet` | 48px tall. Scales to 0.96 when pressed. Works on `a` and `button` |
-| Text link | `.text-link` | Underlined, 44px target |
-| Field | `TextField` in `QuestionFields.tsx`, `.input` | Visible label or the question as label. Format errors replace the hint below the field and set `aria-invalid` |
+| Text link | `.text-link` | Underlined, 44px target. Works on `a` and `button` |
+| Field | `TextField` in `QuestionFields.tsx`, `.input` | Visible label or the question as label. Format errors replace the hint below the field and set `aria-invalid`. In the Builder, a required field left empty shows its question's advice in the same place |
 | Constructor row | `Arguments` in `QuestionFields.tsx`, `.arg` | Type list, value and Remove. "Custom type" adds a labeled field under the list for any other type, such as uint24. Stacked under 560px, one line above it. A new row takes focus at once |
 | Choice | `Choices` in `QuestionFields.tsx`, `.choice` | Native radio or checkbox. The whole 48px row is the target. Nothing is preselected |
 | Workspace | `Workspace.tsx` | The builder. `embedded` is the preview on Home |
 | Step | `.step` | Filled dot: answered. Open dot: needs an answer or a fix. Short line: optional and empty. The list scrolls to the current step |
 | Brief | `BriefView.tsx` | Plain text in a `pre`. Only new lines fade in. In the Workspace panel, a change scrolls into view at once unless the pointer or focus is in the panel (`useFollowBrief.ts`) |
 | Checklist | `Checklist.tsx` | Two groups, each item with a fix and an Edit link when an answer causes it. A cleared item fades out once, even if it clears again during the fade |
-| Dialog | `Dialog.tsx` | Native modal. `shape` is `card` or `sheet`. Escape and a click outside choose the option that changes nothing |
+| Dialog | `Dialog.tsx` | Native modal. `shape` is `card`, `sheet` or `wide`. In `wide` the text scrolls and the buttons stay in view. Focus returns to the opener, or to the page heading when a link opened it. Escape and a click outside choose the option that changes nothing |
+| Templates | `Templates.tsx`, `.template` | Cells in one panel, divided by lines, with the preview and the "Replace your current draft?" dialog. `types` with two entries shows group names. Used on Home and in the Builder |
+| Template button | `.picker` in `Build.tsx` | First question only. A button with `aria-expanded` that opens the list below it |
+| Copy link | `CopyLink.tsx` | Button, note and result. If the browser refuses to copy, the link appears selected in a field |
+| Page note | `.page-note`, `TemplateNotice.tsx` | One small line straight on the dimmed light, in `--color-text` |
+| Bug link | `BugLink.tsx` | In the footer and at the end of Review |
 
 Focus is a 2px `--color-focus` outline. A new page puts focus on its heading. A new question puts focus on its field with a mouse, or on its heading on a touch screen so the keyboard stays closed. Enter in a one-line field and Control or Command with Enter in a longer one go to the next question.
 
@@ -108,6 +117,7 @@ New content uses `.enter` or `.enter-side`: 200ms, 8px or 16px of travel. Cleare
 - Start a page with `<main id="main">` and one `h1` that has `data-page-title` and `tabIndex={-1}`, so route changes can focus it. Use the `.work-page` or `.guide` frame.
 - Put work on one `.panel` and divide it with `--color-border` lines.
 - Use `--color-border-control` on anything a person operates and `--color-border` on anything they do not.
+- Give repeated cells secondary buttons. Orange marks one next step, such as "Use template" inside a preview.
 - Use orange only as a button fill, and green only for a passed check.
 - Do not use the words "safe", "approved" or "guaranteed" as a verdict.
 - Do not add shadows, a second radius, purple, stock icons or illustrations.

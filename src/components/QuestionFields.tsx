@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import type { FocusEvent, ReactNode } from 'react';
+import { useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { hasBadAddress, isContractCount, isSiteLabel } from '../lib/checks';
 import type { Field, FieldKey, Question } from '../lib/questions';
@@ -10,11 +11,18 @@ export type Patch = Partial<Record<FieldKey, string>> & {
   needsEth?: boolean;
 };
 
+/** Required fields the person left empty. The preview on Home has none. */
+export interface Warnings {
+  shown: ReadonlySet<string>;
+  add: (keys: string[]) => void;
+}
+
 interface Props {
   question: Question;
   subject: Subject;
   titleId: string;
   exampleId: string;
+  warnings?: Warnings;
   onChange: (patch: Patch) => void;
 }
 
@@ -43,10 +51,19 @@ const formatError = (format: keyof typeof FORMAT_ERRORS | undefined, value: stri
 const ids = (...values: (string | false | null | undefined)[]) =>
   values.filter(Boolean).join(' ') || undefined;
 
-export function QuestionFields({ question, subject, titleId, exampleId, onChange }: Props) {
+/** True when focus really left, and not when the whole window lost it. */
+const hasLeft = (event: FocusEvent) => document.activeElement !== event.target;
+
+export function QuestionFields(props: Props) {
+  const { question, subject, titleId, exampleId, warnings, onChange } = props;
   const answers = subject.answers as unknown as Record<string, string>;
   const read = (key: FieldKey) => answers[key] ?? '';
   const write = (key: FieldKey, value: string) => onChange({ [key]: value });
+  const warningOf = (key: FieldKey, advice = question.advice) =>
+    question.required && warnings?.shown.has(key) && isBlank(read(key)) ? advice : null;
+  const leave = (key: FieldKey) => {
+    if (question.required && isBlank(read(key))) warnings?.add([key]);
+  };
 
   return question.fields.map((field) => {
     switch (field.kind) {
@@ -60,6 +77,8 @@ export function QuestionFields({ question, subject, titleId, exampleId, onChange
             value={read(field.key)}
             titleId={titleId}
             exampleId={exampleId}
+            warning={warningOf(field.key)}
+            onLeave={() => leave(field.key)}
             onChange={(value) => write(field.key, value)}
           />
         );
@@ -72,6 +91,8 @@ export function QuestionFields({ question, subject, titleId, exampleId, onChange
               value={read(field.key)}
               titleId={titleId}
               exampleId={exampleId}
+              warning={warningOf(field.key)}
+              onLeave={() => leave(field.key)}
               onChange={(value) => write(field.key, value)}
             />
             {details && read(field.key) === details.when && (
@@ -82,6 +103,8 @@ export function QuestionFields({ question, subject, titleId, exampleId, onChange
                   value={read(details.key)}
                   titleId={titleId}
                   exampleId={exampleId}
+                  warning={warningOf(details.key, details.advice)}
+                  onLeave={() => leave(details.key)}
                   onChange={(value) => write(details.key, value)}
                 />
               </div>
@@ -109,10 +132,14 @@ interface TextFieldProps {
   value: string;
   titleId: string;
   exampleId: string;
+  /** Advice for a required field that was left empty. */
+  warning: string | null;
+  onLeave: () => void;
   onChange: (value: string) => void;
 }
 
-function TextField({ field, required, value, titleId, exampleId, onChange }: TextFieldProps) {
+function TextField(props: TextFieldProps) {
+  const { field, required, value, titleId, exampleId, warning, onLeave, onChange } = props;
   const id = `field-${field.key}`;
   const error = formatError(field.format, value);
   const hint = field.kind === 'text' ? field.hint : undefined;
@@ -122,9 +149,12 @@ function TextField({ field, required, value, titleId, exampleId, onChange }: Tex
     value,
     'data-field': true,
     'aria-required': required || undefined,
-    'aria-invalid': error ? true : undefined,
+    'aria-invalid': error || warning ? true : undefined,
     'aria-labelledby': field.label ? undefined : titleId,
-    'aria-describedby': ids(exampleId, hint && !error && `${id}-hint`, error && `${id}-error`),
+    'aria-describedby': ids(exampleId, hint && !error && `${id}-hint`, (error || warning) && `${id}-error`),
+    onBlur: (event: FocusEvent) => {
+      if (hasLeft(event)) onLeave();
+    },
   };
   return (
     <div className="stack-8">
@@ -151,7 +181,7 @@ function TextField({ field, required, value, titleId, exampleId, onChange }: Tex
           {hint}
         </p>
       )}
-      <FieldError id={`${id}-error`}>{error}</FieldError>
+      <FieldError id={`${id}-error`}>{error ?? warning}</FieldError>
     </div>
   );
 }
@@ -173,17 +203,39 @@ interface ChoicesProps {
   value: string;
   titleId: string;
   exampleId: string;
+  warning: string | null;
+  onLeave: () => void;
   onChange: (value: string) => void;
 }
 
-function Choices({ field, value, titleId, exampleId, onChange }: ChoicesProps) {
-  return (
+function Choices(props: ChoicesProps) {
+  const { field, value, titleId, exampleId, warning, onLeave, onChange } = props;
+  const errorId = `field-${field.key}-error`;
+  // Pressing an option takes focus from the group for a moment before it is chosen.
+  const pressing = useRef(false);
+  const press = () => {
+    pressing.current = true;
+    const release = () => {
+      pressing.current = false;
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+  };
+  const choices = (
     <div
       role="radiogroup"
       aria-labelledby={titleId}
-      aria-describedby={exampleId}
+      aria-describedby={ids(exampleId, warning && errorId)}
       aria-required="true"
+      aria-invalid={warning ? true : undefined}
       className="choices"
+      onPointerDown={press}
+      onBlur={(event) => {
+        const inside = event.currentTarget.contains(event.relatedTarget);
+        if (!inside && !pressing.current && hasLeft(event)) onLeave();
+      }}
     >
       {field.options.map((option) => (
         <label key={option.value} className="choice">
@@ -198,6 +250,12 @@ function Choices({ field, value, titleId, exampleId, onChange }: ChoicesProps) {
           {option.label}
         </label>
       ))}
+    </div>
+  );
+  return (
+    <div className="stack-8">
+      {choices}
+      <FieldError id={errorId}>{warning}</FieldError>
     </div>
   );
 }

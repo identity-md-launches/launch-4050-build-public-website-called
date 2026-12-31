@@ -25,19 +25,40 @@
   padding-inline: var(--space-2);
 }
 
-/* A soft shadow under the notes, so they stay readable while the light drifts behind them. */
-.hero-notes {
+/* A soft shadow under text on the light, so it stays readable while the light drifts behind it. */
+.hero-notes,
+.template-intro {
   position: relative;
   display: grid;
   gap: var(--space-half);
 }
 
-.hero-notes::before {
+.template-intro {
+  justify-self: start;
+  gap: var(--space-1);
+}
+
+.hero-notes::before,
+.template-intro::before {
   content: '';
   position: absolute;
   inset: -40px -64px;
   z-index: -1;
   background: radial-gradient(closest-side, rgb(6 22 26 / 0.84) 45%, transparent);
+}
+
+/* A block of text needs an even shade, so this one is flat behind it and fades out after it. */
+.template-intro::before {
+  inset: -24px -240px -24px -80px;
+  background: linear-gradient(to right, transparent, rgb(6 22 26 / 0.76) 80px 60%, transparent);
+  filter: blur(16px);
+}
+
+/* Follows the hero closely and hands over to the preview, which has no heading. */
+.page-section.template-section {
+  overflow-x: clip;
+  gap: var(--space-3);
+  padding-block: var(--space-3) var(--space-6);
 }
 
 .preview {
@@ -71,6 +92,11 @@
 }
 
 @media (min-width: 720px) {
+  .page-section.template-section {
+    gap: var(--space-4);
+    padding-block: var(--space-3) var(--space-8);
+  }
+
   .hero {
     gap: var(--space-3);
     padding-block: var(--space-6);
@@ -95,6 +121,13 @@
   }
 }
 
+/* The section is as wide as the window up to here, so only then may its shade be cut off. */
+@media (min-width: 1344px) {
+  .page-section.template-section {
+    overflow-x: visible;
+  }
+}
+
 /* Builder and Review share one page frame. */
 .work-page,
 .guide {
@@ -114,6 +147,36 @@
 
 .work-page .page-head {
   margin-bottom: var(--space-3);
+}
+
+/* Above the builder: the template list on the first question, and one line about the draft. */
+.picker {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+}
+
+.picker > div {
+  width: 100%;
+}
+
+.picker-toggle {
+  gap: 12px;
+  padding-inline: var(--space-2);
+  background: var(--color-glass);
+}
+
+.picker-toggle svg {
+  transition: rotate var(--press);
+}
+
+.picker-toggle[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
+
+.page-note {
+  margin-bottom: var(--space-2);
 }
 
 /* Workspace: the question alone on a phone, with the brief from 720px and steps from 1080px.
@@ -229,7 +292,20 @@
   .workspace {
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-    height: clamp(560px, calc(100svh - var(--header) - 96px), 760px);
+    height: clamp(
+      560px,
+      calc(100svh - var(--header) - 96px - var(--picker, 0px) - var(--note, 0px)),
+      760px
+    );
+  }
+
+  /* What sits above the builder takes its height from it, so Back and Next stay in view. */
+  .work-page[data-picker] {
+    --picker: 56px;
+  }
+
+  .work-page[data-note] {
+    --note: 32px;
   }
 
   .workspace[data-embedded] {
@@ -584,5 +660,45 @@
   .example + .example {
     border-top: 0;
     border-inline-start: 1px solid var(--color-border);
+  }
+}
+
+/* A shared brief */
+.shared {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+}
+
+.shared-panel {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3) var(--space-2);
+}
+
+.shared-panel .brief {
+  max-width: 80ch;
+}
+
+.shared-actions {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+@media (min-width: 720px) {
+  .shared-panel {
+    padding: var(--space-4);
+  }
+
+  .shared-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
 }

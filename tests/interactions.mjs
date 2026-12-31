@@ -1,7 +1,7 @@
 /**
  * Drives the finished export in dist/ the way a person would, in Chromium and WebKit.
  *   npm run build && IMD_PLAYWRIGHT=/path/to/playwright/index.mjs npm run check:interactions
- * Set BROWSERS=chromium to run one engine.
+ * Set BROWSERS=chromium to run one engine, and ONLY="text" to run the checks whose name has it.
  */
 import { readFile } from 'node:fs/promises';
 import { loadPlaywright, serve } from './support.mjs';
@@ -68,6 +68,7 @@ for (const engine of engines) {
       });
     }
     const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
     page.problems = [];
     page.on('pageerror', (error) => page.problems.push(`error: ${error.message}`));
     page.on('dialog', (dialog) => {
@@ -162,7 +163,9 @@ for (const engine of engines) {
 
   // Checks are independent, so four run at a time.
   const queue = [];
-  const check = (name, run) => void queue.push(() => attempt(name, run));
+  const check = (name, run) => {
+    if (name.includes(process.env.ONLY ?? '')) queue.push(() => attempt(name, run));
+  };
   const attempt = async (name, run) => {
     try {
       const note = await run();
@@ -646,6 +649,496 @@ for (const engine of engines) {
     });
     await page.waitForTimeout(100);
     equal(await drawsIn(600), 0, 'frames while hidden');
+    await finish(page);
+  });
+
+  // Templates, warnings, bug links and sharing.
+  const TEMPLATES = [
+    ['product', 'website', 'Product page', 'Fern Hollow Ceramics'],
+    ['portfolio', 'website', 'Personal portfolio', 'Juniper Vale Illustration'],
+    ['event', 'website', 'Event page', 'Lantern Field Festival'],
+    ['community', 'website', 'Community landing page', 'Maple Corner Readers'],
+    ['escrow', 'contract', 'Two-party escrow', 'Handshake Escrow'],
+    ['registry', 'contract', 'Public registry', 'Open Notice Registry'],
+  ];
+  const stored = (page, type) => page.evaluate((key) => localStorage.getItem(key), `briefsmith.draft.${type}`);
+  const button = (page, name) => page.getByRole('button', { name, exact: true });
+  const dialogTitle = (page) => page.locator('dialog h2').textContent();
+  const noDialog = (page) => page.waitForFunction(() => !document.querySelector('dialog'));
+  const atHash = (page, hash) => page.waitForFunction((wanted) => location.hash === wanted, hash);
+  const EMPTY_LINE = 'No draft yet? Start with Website or Smart contract above, or choose a template.';
+  const SCRATCH_LINE = 'Starting from scratch. Your answers save as you go, or use a template above.';
+  const startedFrom = (name) => `This started from the ${name} example. Replace its details with your own.`;
+  const recordCopy = () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text) => void (window.copied = text) },
+    });
+  };
+  const refuseCopy = () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+    document.execCommand = () => false;
+  };
+
+  check('every template previews, starts a clean brief and is remembered', async () => {
+    const page = await open();
+    for (const [id, type, name, project] of TEMPLATES) {
+      await visit(page);
+      await page.evaluate(() => localStorage.clear());
+      await page.reload();
+      await page.getByText(EMPTY_LINE, { exact: true }).waitFor();
+      const group = page.locator('.template-group').filter({ has: page.locator(`[data-template="${id}"]`) });
+      equal(await group.locator('h3').textContent(), type === 'website' ? 'Websites' : 'Contracts without a token', 'group');
+      await button(page, `Preview ${name}`).click();
+      equal(await dialogTitle(page), name, 'preview title');
+      const preview = await page.locator('dialog .brief').textContent();
+      assert(preview.includes(project), 'the preview shows the brief');
+      equal(await stored(page, type), null, 'draft after only a preview');
+      await button(page, 'Use template').last().click();
+      await atHash(page, `#/build/${type}/1`);
+      equal(await page.locator('#field-name').inputValue(), project, 'first answer');
+      await page.getByText(startedFrom(name), { exact: true }).waitFor();
+      equal(await page.getByText(SCRATCH_LINE).count(), 0, 'scratch lines');
+      await page.reload();
+      await page.getByText(startedFrom(name), { exact: true }).waitFor();
+      equal(await page.locator('.step[data-state="open"]').count(), 0, 'open questions');
+      await visit(page, `#/review/${type}`);
+      await page.getByText(startedFrom(name), { exact: true }).waitFor();
+      await clean(page);
+      const text = await page.locator('#brief-editor').inputValue();
+      equal(text.trim(), preview.trim(), 'the brief matches its preview');
+      assert(!text.includes('This started from'), 'the notice stays out of the brief');
+      equal(await stored(page, type === 'website' ? 'contract' : 'website'), null, 'the other draft');
+    }
+    await visit(page);
+    equal(await page.getByText(EMPTY_LINE).count(), 0, 'empty lines with a draft');
+    await visit(page, '#/review/contract');
+    await button(page, 'Start over').click();
+    await page.getByRole('link', { name: 'Delete draft' }).click();
+    await page.locator('.hero-actions').getByRole('link', { name: 'Smart contract' }).click();
+    await page.getByText(SCRATCH_LINE, { exact: true }).waitFor();
+    equal(await page.getByText(/^This started from/).count(), 0, 'notices after Start over');
+    await finish(page);
+    return `${TEMPLATES.length} templates`;
+  });
+
+  check('a template asks before it replaces answers or hand edits', async () => {
+    const page = await open();
+    await seed(page, 'website', WEBSITE);
+    await seed(page, 'contract', CONTRACT);
+    await visit(page, '#/');
+    const before = [await stored(page, 'website'), await stored(page, 'contract')];
+    const same = async (label) => equal([await stored(page, 'website'), await stored(page, 'contract')], before, label);
+    // From the card, then from its preview, then with Escape.
+    for (const [how, leave] of [
+      [['Use template Event page'], () => button(page, 'Keep draft').click()],
+      [['Preview Event page', 'Use template'], () => button(page, 'Keep draft').click()],
+      [['Use template Event page'], () => page.keyboard.press('Escape')],
+    ]) {
+      for (const name of how) {
+        await button(page, name).last().focus();
+        await page.keyboard.press('Enter');
+      }
+      equal(await dialogTitle(page), 'Replace your current draft?', 'question');
+      await leave();
+      await noDialog(page);
+      await same('drafts after keeping');
+      equal(await hashOf(page), '#/', 'page after keeping');
+      equal(await page.evaluate(() => document.activeElement.textContent), how[0], 'focus returns to the button');
+    }
+    await button(page, 'Use template Event page').click();
+    await button(page, 'Replace with template').click();
+    await atHash(page, '#/build/website/1');
+    equal(await page.locator('#field-name').inputValue(), 'Lantern Field Festival', 'replaced answer');
+    equal(await stored(page, 'contract'), before[1], 'the contract draft');
+
+    // In the builder, over a hand edit. The question is already on screen.
+    await visit(page, '#/review/contract');
+    await page.locator('#brief-editor').fill('My own text');
+    const website = await stored(page, 'website');
+    await visit(page, '#/build/contract/1');
+    equal(await page.locator('.template').count(), 0, 'templates before opening the list');
+    await button(page, 'Use a template').click();
+    equal(await page.locator('.template h2').allTextContents(), ['Two-party escrow', 'Public registry'], 'templates of this type');
+    await button(page, 'Use template Public registry').click();
+    await button(page, 'Replace with template').click();
+    await page.waitForFunction(() => document.activeElement.id === 'field-name');
+    equal(await page.locator('#field-name').inputValue(), 'Open Notice Registry', 'replaced answer');
+    equal(await page.locator('.template').count(), 0, 'the list closes');
+    const draft = JSON.parse(await stored(page, 'contract'));
+    equal([draft.edited, draft.template, draft.step], [null, 'registry', 0], 'draft');
+    equal(await stored(page, 'website'), website, 'the website draft');
+    await next(page);
+    await page.getByText('Question 2 of 13', { exact: true }).waitFor();
+    equal(await button(page, 'Use a template').count(), 0, 'template lists after the first question');
+    await page.getByText(startedFrom('Public registry'), { exact: true }).waitFor();
+    await finish(page);
+  });
+
+  check('template links copy, open a preview, and fall back to Home', async () => {
+    const page = await open({}, recordCopy);
+    await visit(page);
+    for (const [id, , name] of TEMPLATES) {
+      await button(page, `Copy template link ${name}`).click();
+      await page.locator(`[data-template="${id}"]`).getByText('Link copied.').waitFor();
+      equal(await page.evaluate(() => window.copied), `https://briefsmith.imd.site/#/template/${id}`, 'copied link');
+      await page.goto('about:blank');
+      await visit(page, `#/template/${id}`);
+      equal(await dialogTitle(page), name, 'opened preview');
+      equal(await page.evaluate(() => localStorage.length), 0, 'drafts after opening a link');
+      if (id === 'event') await page.keyboard.press('Escape');
+      else await button(page, 'Close preview').click();
+      await atHash(page, '#/');
+      await noDialog(page);
+      await page.waitForFunction(() => document.activeElement.matches('h1'));
+    }
+    await visit(page, '#/template/unknown');
+    await atHash(page, '#/');
+    await page.locator('.hero').waitFor();
+    equal(await page.locator('dialog').count(), 0, 'dialogs for an unknown template');
+    await seed(page, 'website', WEBSITE);
+    await visit(page, '#/template/product');
+    await button(page, 'Use template').last().click();
+    equal(await dialogTitle(page), 'Replace your current draft?', 'question');
+    await button(page, 'Keep draft').click();
+    await atHash(page, '#/');
+    await noDialog(page);
+    await visit(page, '#/template/registry');
+    await button(page, 'Use template').last().click();
+    await atHash(page, '#/build/contract/1');
+    await finish(page);
+
+    const refused = await open({ viewport: PHONE, hasTouch: true }, refuseCopy);
+    await visit(refused);
+    await button(refused, 'Copy template link Public registry').click();
+    await refused.getByText('Copying did not work. The link is selected, so copy it with your keyboard or menu.').waitFor();
+    const field = refused.getByLabel('Link to the Public registry template');
+    equal(await field.inputValue(), 'https://briefsmith.imd.site/#/template/registry', 'link to copy by hand');
+    assert(await field.evaluate((el) => el === document.activeElement && el.selectionEnd - el.selectionStart === el.value.length), 'the link is selected');
+    await fits(refused, 'link field');
+    await finish(refused);
+  });
+
+  check('an empty required answer warns after leaving, and clears', async () => {
+    const page = await open();
+    const warnings = () => page.locator('.field-error').allTextContents();
+    const described = (selector) =>
+      page.locator(selector).evaluate((el) =>
+        el.getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id)?.textContent).at(-1),
+      );
+    const question = (number) => page.getByText(`Question ${number} of 8`, { exact: true }).waitFor();
+    const NAME = 'Enter the name you want on the site.';
+    const PURPOSE = 'Say what the site does and who it is for.';
+    await visit(page, '#/build/website/1');
+    await page.waitForFunction(() => document.activeElement.id === 'field-name');
+    equal(await warnings(), [], 'warnings on a blank start');
+    await page.locator('#field-name').blur();
+    equal(await warnings(), [NAME], 'warnings after leaving');
+    equal(await described('#field-name'), NAME, 'description of the field');
+    equal(await page.locator('#field-name').getAttribute('aria-invalid'), 'true', 'invalid');
+    await page.locator('#field-name').fill(' ');
+    equal(await warnings(), [NAME], 'warnings for a space');
+    await page.locator('#field-name').fill('Shop');
+    equal(await warnings(), [], 'warnings after answering');
+    equal(await page.locator('#field-name').getAttribute('aria-invalid'), null, 'invalid after answering');
+    await page.locator('#field-name').fill('');
+    equal(await warnings(), [], 'warnings while still in the field');
+
+    // Enter and Next move on as before. The warning is there on return.
+    await page.keyboard.press('Enter');
+    await question(2);
+    equal(await warnings(), [], 'warnings on the next question');
+    await page.locator('#field-purpose').focus();
+    await page.locator('#field-audience').focus();
+    equal(await warnings(), [PURPOSE], 'warnings after leaving one of two fields');
+    await page.locator('#field-audience').fill('Everyone in town');
+    await next(page);
+    await question(3);
+    await page.goBack();
+    await question(2);
+    equal(await warnings(), [PURPOSE], 'warnings on return after Next');
+    await page.goBack();
+    await question(1);
+    equal(await warnings(), [NAME], 'warnings on return after Enter');
+
+    // Optional questions never warn, also after Next.
+    await visit(page, '#/build/website/5');
+    await page.locator('#field-style').blur();
+    await next(page);
+    await question(6);
+    await page.goBack();
+    await question(5);
+    equal(await warnings(), [], 'warnings on an optional question');
+
+    // Review brief behaves like Next, and Edit brings the person back.
+    await visit(page, '#/build/website/8');
+    await page.getByRole('link', { name: 'Review brief' }).click();
+    await page.locator('.check').filter({ hasText: 'Site label is not answered' }).locator('a').click();
+    await question(8);
+    equal(await warnings(), ['Choose a short name of 1 to 32 characters.'], 'warnings after Review');
+    await page.locator('#field-label').fill('Bad Label');
+    assert((await warnings())[0]?.startsWith('Use only lowercase letters'), 'a format error takes its place');
+
+    // Choices: no flash while an option is pressed, and details have their own advice.
+    await visit(page, '#/build/contract/6');
+    await page.evaluate(() => {
+      window.flashes = 0;
+      new MutationObserver(() => {
+        window.flashes += document.querySelectorAll('.field-error').length;
+      }).observe(document.querySelector('.question'), { childList: true, subtree: true });
+    });
+    await page.locator('input[name="funds"]').first().focus();
+    await page.locator('.choice').nth(1).click({ delay: 80 });
+    equal(await page.evaluate(() => window.flashes), 0, 'warnings while choosing');
+    await page.locator('.choice').first().click();
+    equal(await warnings(), [], 'warnings for new details');
+    await page.locator('#field-withdraw').focus();
+    await page.locator('#field-withdraw').blur();
+    equal(await warnings(), ['Say who can withdraw the funds, and when.'], 'details advice');
+    await page.locator('.choice').nth(1).click();
+    await page.locator('.choice').first().click();
+    equal(await warnings(), [], 'details after a new choice');
+    await visit(page, '#/build/contract/3');
+    await page.locator('input[name="chain"]').first().focus();
+    await page.locator('input[name="chain"]').first().blur();
+    equal(await warnings(), ['Choose one chain.'], 'choice warning');
+    equal(await described('[role="radiogroup"]'), 'Choose one chain.', 'description of the group');
+    await page.locator('.choice').first().click();
+    equal(await warnings(), [], 'choice warning after choosing');
+
+    // The preview on Home stays as it was.
+    await visit(page);
+    await page.locator('#field-pages').fill('');
+    await page.locator('#field-pages').blur();
+    await page.locator('.preview').getByRole('button', { name: 'Next', exact: true }).click();
+    await page.locator('.preview').getByRole('button', { name: 'Back', exact: true }).click();
+    equal(await warnings(), [], 'warnings in the preview');
+    await finish(page);
+  });
+
+  check('bug links are in the footer and on Review', async () => {
+    const page = await open();
+    await seed(page, 'website', WEBSITE);
+    for (const [hash, count] of [['#/', 1], ['#/guide', 1], ['#/build/website/1', 1], ['#/shared/x', 1], ['#/review/website', 2]]) {
+      await page.goto('about:blank');
+      await visit(page, hash);
+      const links = page.getByRole('link', { name: /^Report a bug/ });
+      equal(await links.count(), count, `bug links on ${hash}`);
+      for (const link of await links.all()) {
+        equal(
+          await link.evaluate((el) => [el.href, el.target, el.rel]),
+          ['https://x.com/BriefSmithIMD', '_blank', 'noopener noreferrer'],
+          'bug link',
+        );
+      }
+    }
+    equal(
+      await page.locator('.site-footer > p').allTextContents(),
+      ['Independent tool. Not affiliated with IMD.', 'Drafts stay in this browser.'],
+      'footer lines',
+    );
+    await finish(page);
+  });
+
+  check('a shared link carries the brief, and never touches drafts', async () => {
+    const page = await open({}, recordCopy);
+    const UNICODE = 'Zoë 名前 مرحبا 👩‍🚀 “q” <img src=x onerror=alert(1)><b id="injected">x</b>';
+    const share = async () => {
+      await page.evaluate(() => (window.copied = undefined));
+      await button(page, 'Copy share link').click();
+      await page.getByText('Link copied.', { exact: true }).waitFor();
+      const link = await page.evaluate(() => window.copied);
+      assert(/^https:\/\/briefsmith\.imd\.site\/#\/shared\/[\w-]+$/.test(link), `share link ${link}`);
+      return new URL(link).hash;
+    };
+    const showing = async (hash) => {
+      await page.goto('about:blank');
+      await visit(page, hash);
+      await page.getByRole('heading', { name: 'A shared brief', level: 1 }).waitFor();
+      return page.locator('.shared .brief').textContent();
+    };
+    await seed(page, 'website', WEBSITE, { purpose: UNICODE });
+    await visit(page, '#/review/website');
+    await page.getByText('Anyone with this link can read this brief. Remove private details first.', { exact: true }).waitFor();
+    const text = await page.locator('#brief-editor').inputValue();
+    const first = await share();
+    const edited = `Edited ${UNICODE}\n\n  second line`;
+    await page.locator('#brief-editor').fill(edited);
+    equal(await page.getByText('Link copied.', { exact: true }).count(), 0, 'messages about an older link');
+    await page.getByText(/The link also holds your answers from the builder/).waitFor();
+    const second = await share();
+
+    // A visitor with a draft of their own.
+    await seed(page, 'website', WEBSITE, { name: 'Visitor draft' });
+    await visit(page, '#/guide');
+    const before = await stored(page, 'website');
+    equal(await showing(first), text, 'shared answers');
+    equal(await page.locator('#injected, main img').count(), 0, 'elements made from markup');
+    equal(await page.locator('main textarea, main input').count(), 0, 'fields on a read-only page');
+    equal(await showing(second), edited, 'shared hand edit');
+    await button(page, 'Copy brief').click();
+    await page.getByText('Brief copied.', { exact: true }).waitFor();
+    equal(await page.evaluate(() => window.copied), edited, 'copied brief');
+    await page.reload();
+    await page.locator('.shared .brief').waitFor();
+    await page.getByRole('link', { name: 'Make your own brief' }).click();
+    await atHash(page, '#/');
+    equal(await stored(page, 'website'), before, 'the draft of the visitor');
+    equal(await stored(page, 'contract'), null, 'the other draft of the visitor');
+
+    // Damaged, cut and oversized links.
+    for (const bad of [first.slice(0, -9), '#/shared/', '#/shared', '#/shared/%00', '#/shared/hello', `#/shared/${'A'.repeat(40_000)}`]) {
+      await page.goto('about:blank');
+      await visit(page, bad);
+      await page.getByText('This shared link could not be opened.', { exact: true }).waitFor();
+      equal(await page.locator('.shared .brief').count(), 0, 'briefs from a bad link');
+      equal(await page.getByRole('link', { name: 'Go to Home' }).getAttribute('href'), '#/', 'Home link');
+    }
+    // From one shared link to another in the same tab.
+    await page.evaluate((hash) => void (location.hash = hash), first);
+    equal(await page.locator('.shared .brief').textContent(), text, 'the next shared link');
+    equal(await stored(page, 'website'), before, 'the draft of the visitor at the end');
+    await finish(page);
+  });
+
+  check('sharing says why it cannot, and offers the link by hand', async () => {
+    const page = await open({}, refuseCopy);
+    await seed(page, 'website', WEBSITE);
+    await visit(page, '#/review/website');
+    await button(page, 'Copy share link').click();
+    await page.getByText('Copying did not work. The link is selected, so copy it with your keyboard or menu.').waitFor();
+    const field = page.getByLabel('Share link', { exact: true });
+    assert(await field.evaluate((el) => el === document.activeElement && el.selectionEnd - el.selectionStart === el.value.length), 'the link is selected');
+    const link = await field.inputValue();
+    await page.locator('#brief-editor').fill(' ');
+    await button(page, 'Copy share link').click();
+    await page.getByText('The brief is empty. Add some text first.').waitFor();
+    await page.locator('#brief-editor').fill('x'.repeat(300_000));
+    await button(page, 'Copy share link').click();
+    await page.getByText(/^This brief is too long for a link/).waitFor();
+    await page.goto('about:blank');
+    await visit(page, new URL(link).hash);
+    await button(page, 'Copy brief').click();
+    await page.getByText(/^Copying did not work. The text is selected/).waitFor();
+    const shown = await page.locator('.shared .brief').textContent();
+    equal(await page.evaluate(() => getSelection().toString().trim()), shown.trim(), 'selected text');
+    await finish(page);
+  });
+
+  check('drafts saved before templates still open, with their hand edits', async () => {
+    const page = await open();
+    const old = {
+      website: { type: 'website', answers: Object.assign({}, ...WEBSITE), step: 4, edited: 'Edited last week ☕\nLine two', editedFrom: 'x' },
+      contract: { type: 'contract', answers: Object.assign({ args: [{ type: 'uint24', value: '7', custom: true }], needsEth: false }, ...CONTRACT), step: 12, edited: null, editedFrom: '' },
+    };
+    await visit(page);
+    await page.evaluate((drafts) => {
+      for (const [type, draft] of Object.entries(drafts)) localStorage.setItem(`briefsmith.draft.${type}`, JSON.stringify(draft));
+    }, old);
+    await page.reload();
+    await page.getByText('You have a draft of each. Both buttons continue where you stopped.').waitFor();
+    equal(await page.getByText(EMPTY_LINE).count(), 0, 'empty lines with drafts');
+    await page.locator('.hero-actions').getByRole('link', { name: 'Smart contract' }).click();
+    await atHash(page, '#/build/contract/13');
+    equal(await page.locator('#field-tests').inputValue(), CONTRACT[12].tests, 'old answer');
+    await visit(page, '#/review/contract');
+    assert((await page.locator('#brief-editor').inputValue()).includes('- uint24: 7'), 'old constructor value');
+    await visit(page, '#/review/website');
+    await page.getByRole('heading', { name: 'Replace your edited brief?' }).waitFor();
+    await button(page, 'Keep my edits').click();
+    equal(await page.locator('#brief-editor').inputValue(), old.website.edited, 'old hand edit');
+    equal(await page.getByText(/^This started from/).count(), 0, 'template notices');
+    await visit(page, '#/build/website/1');
+    equal(await page.getByText(SCRATCH_LINE).count(), 0, 'scratch lines over a draft');
+    await finish(page);
+  });
+
+  check('the additions fit 320 and 360, work by keyboard and stay still', async () => {
+    const page = await open({ viewport: PHONE, hasTouch: true, reducedMotion: 'reduce' }, recordCopy);
+    const tab = engine === 'webkit' ? 'Alt+Tab' : 'Tab';
+    const ring = () => page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
+    const focused = () => page.evaluate(() => document.activeElement.textContent);
+    for (const width of [360, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      await visit(page);
+      await page.evaluate(() => localStorage.clear());
+      await page.reload();
+      await fits(page, `home at ${width}`);
+      await button(page, 'Preview Community landing page').click();
+      await fits(page, `preview at ${width}`);
+      const inside = await page.locator('dialog').evaluate((dialog) => {
+        const box = dialog.getBoundingClientRect();
+        const last = dialog.querySelector('.button-primary').getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= innerHeight && last.bottom <= box.bottom;
+      });
+      assert(inside, `the preview and its buttons fit the screen at ${width}`);
+      await page.keyboard.press('Escape');
+      await visit(page, '#/build/website/1');
+      await button(page, 'Use a template').click();
+      await fits(page, `template list at ${width}`);
+      await button(page, 'Use template Personal portfolio').click();
+      await button(page, 'Use a template').click();
+      await button(page, 'Use template Event page').click();
+      await fits(page, `question at ${width}`);
+      await button(page, 'Keep draft').click();
+      await next(page);
+      await page.getByText('Question 2 of 8', { exact: true }).waitFor();
+      await fits(page, `notice at ${width}`);
+      await visit(page, '#/review/website');
+      await button(page, 'Copy share link').click();
+      await page.getByText('Link copied.', { exact: true }).waitFor();
+      await fits(page, `review at ${width}`);
+      const hash = new URL(await page.evaluate(() => window.copied)).hash;
+      for (const target of [hash, '#/shared/bad']) {
+        await visit(page, target);
+        await page.locator('.shared .button').first().waitFor();
+        await fits(page, `shared page at ${width}`);
+      }
+      equal(await page.evaluate(() => document.getAnimations().length), 0, 'running animations');
+    }
+    // Keyboard: open the list, preview, move to the button and use it.
+    await page.setViewportSize(DESKTOP);
+    await visit(page);
+    await page.evaluate(() => localStorage.clear());
+    await page.goto('about:blank');
+    await visit(page, '#/build/contract/1');
+    await button(page, 'Use a template').focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.picker-toggle[aria-expanded="true"]').waitFor();
+    await page.keyboard.press(tab);
+    equal(await focused(), 'Preview Two-party escrow', 'first stop in the list');
+    equal(await ring(), 'solid', 'focus ring in the list');
+    await page.keyboard.press('Enter');
+    await page.locator('dialog').waitFor();
+    await button(page, 'Close preview').focus();
+    await page.keyboard.press(tab);
+    equal(await focused(), 'Use template', 'last stop in the preview');
+    equal(await ring(), 'solid', 'focus ring in the preview');
+    await page.keyboard.press('Enter');
+    await atHash(page, '#/build/contract/1');
+    await noDialog(page);
+    equal(await page.locator('#field-name').inputValue(), 'Handshake Escrow', 'template by keyboard');
+    assert(await page.evaluate(() => document.activeElement.matches('#field-name, [data-question]')), 'focus goes to the question');
+    await finish(page);
+  });
+
+  check('Back and Next stay on the first screen of a laptop', async () => {
+    const page = await open();
+    for (const height of [900, 768]) {
+      await page.setViewportSize({ width: 1366, height });
+      await visit(page);
+      await page.evaluate(() => localStorage.clear());
+      await page.goto('about:blank');
+      await visit(page, '#/build/website/1');
+      const visible = async (label) =>
+        assert(await button(page, 'Next').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight), `${label} at ${height}`);
+      await visible('blank builder');
+      await button(page, 'Use a template').click();
+      await button(page, 'Use template Product page').click();
+      await visible('first question from a template');
+      await next(page);
+      await page.getByText('Question 2 of 8', { exact: true }).waitFor();
+      await visible('second question from a template');
+    }
     await finish(page);
   });
 

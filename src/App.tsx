@@ -1,15 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Backdrop } from './components/Backdrop';
+import { BugLink } from './components/BugLink';
 import type { Patch } from './components/QuestionFields';
 import type { Route } from './lib/router';
-import { guideHash, homeHash, parseHash, replace, useHash } from './lib/router';
+import { settledFields } from './lib/questions';
+import { buildHash, go, guideHash, homeHash, parseHash, replace, useHash } from './lib/router';
 import { canStore, loadDraft, removeDraft, saveDraft } from './lib/storage';
+import type { Template } from './lib/templates';
+import { templateDraft } from './lib/templates';
 import type { BriefType, Draft } from './lib/types';
 import { emptyDraft, hasAnswers } from './lib/types';
 import { Build } from './pages/Build';
 import { Guide } from './pages/Guide';
 import { Home } from './pages/Home';
 import { Review } from './pages/Review';
+import { Shared } from './pages/Shared';
+
+const noWarnings = (): Record<BriefType, ReadonlySet<string>> => ({
+  website: new Set(),
+  contract: new Set(),
+});
 
 const pageTitle = (route: Route): string => {
   switch (route.page) {
@@ -23,6 +33,8 @@ const pageTitle = (route: Route): string => {
         : 'Smart contract brief | Briefsmith';
     case 'review':
       return 'Review your brief | Briefsmith';
+    case 'shared':
+      return 'A shared brief | Briefsmith';
   }
 };
 
@@ -52,6 +64,11 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked, noDraft]);
+
+  // An unknown template link is Home, so its address should say so too.
+  useEffect(() => {
+    if (asked.page === 'home' && 'template' in asked && !asked.template) replace(homeHash);
+  }, [asked]);
 
   const update = (type: BriefType, change: (draft: Draft) => Draft) => {
     const next = change(drafts[type]);
@@ -85,12 +102,39 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, buildType]);
 
-  const patchAnswers = (type: BriefType) => (patch: Patch) =>
+  // Required fields that were left empty, kept while the site is open.
+  const [warned, setWarned] = useState(noWarnings);
+  const warn = (type: BriefType) => (keys: string[]) => {
+    if (keys.every((key) => warned[type].has(key))) return;
+    setWarned((all) => ({ ...all, [type]: new Set([...all[type], ...keys]) }));
+  };
+
+  const patchAnswers = (type: BriefType) => (patch: Patch) => {
     update(type, (draft) => ({ ...draft, answers: { ...draft.answers, ...patch } }) as Draft);
+    const settled = settledFields(type, patch);
+    if (settled.some((key) => warned[type].has(key))) {
+      setWarned((all) => ({
+        ...all,
+        [type]: new Set([...all[type]].filter((key) => !settled.includes(key))),
+      }));
+    }
+  };
+
+  // Counts template starts, so the builder opens afresh even when it is already on screen.
+  const [starts, setStarts] = useState(0);
+  const startFrom = (template: Template) => {
+    const { type } = template;
+    update(type, () => templateDraft(template));
+    setWarned((all) => ({ ...all, [type]: new Set() }));
+    setStarts((count) => count + 1);
+    window.scrollTo(0, 0);
+    go(buildHash(type, 0));
+  };
 
   const reset = (type: BriefType) => {
     removeDraft(type);
     setDrafts((current) => ({ ...current, [type]: emptyDraft(type) }));
+    setWarned((all) => ({ ...all, [type]: new Set() }));
   };
 
   return (
@@ -125,15 +169,21 @@ export function App() {
           website={drafts.website}
           contract={drafts.contract}
           nothingToReview={nothingToReview}
+          linked={route.template}
+          onCloseLinked={() => replace(homeHash)}
+          onUse={startFrom}
         />
       )}
       {route.page === 'guide' && <Guide />}
       {route.page === 'build' && (
         <Build
-          key={route.type}
-          draft={drafts[route.type]}
+          key={`${route.type}-${starts}`}
+          type={route.type}
+          drafts={drafts}
           step={route.step}
           storageOk={storageOk}
+          warnings={{ shown: warned[route.type], add: warn(route.type) }}
+          onUse={startFrom}
           onChange={patchAnswers(route.type)}
         />
       )}
@@ -148,10 +198,14 @@ export function App() {
           onReset={() => reset(route.type)}
         />
       )}
+      {route.page === 'shared' && <Shared key={route.data} data={route.data} />}
 
       <footer className="site-footer small" data-docked={page === 'build' || undefined}>
         <p>Independent tool. Not affiliated with IMD.</p>
         <p>{storageOk ? 'Drafts stay in this browser.' : 'Drafts are not saved in this browser.'}</p>
+        <div className="footer-report">
+          <BugLink />
+        </div>
       </footer>
     </>
   );

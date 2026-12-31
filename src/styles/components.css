@@ -102,6 +102,11 @@
   padding: var(--space-3) var(--gutter);
 }
 
+/* Below the two lines, on a row of its own. */
+.footer-report {
+  flex-basis: 100%;
+}
+
 .skip-link {
   position: absolute;
   top: var(--space-1);
@@ -200,6 +205,14 @@
   color: var(--color-text);
   text-underline-offset: 4px;
   text-decoration-color: var(--color-border-control);
+}
+
+button.text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  text-decoration-line: underline;
 }
 
 .text-link:hover {
@@ -397,6 +410,147 @@ html:has(.dialog-sheet[open]) {
   max-height: calc(88dvh - 200px);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* A brief in a dialog: the text scrolls, and the buttons stay in view. */
+.dialog-wide {
+  width: min(760px, calc(100vw - 2 * var(--space-2)));
+}
+
+.dialog-wide .dialog-body {
+  grid-template-rows: auto auto minmax(160px, 1fr) auto;
+  max-height: calc(100dvh - 2 * var(--space-2) - 2px);
+}
+
+html:has(.dialog-wide[open]) {
+  overflow: hidden;
+}
+
+.dialog-text {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: var(--space-2);
+  border-block: 1px solid var(--color-border);
+}
+
+@media (max-width: 479.98px) {
+  .dialog-wide .dialog-body {
+    padding: var(--space-3) var(--space-2) var(--space-2);
+  }
+}
+
+/* Copying a link: the result sits beside the button, and the field below both when it is needed. */
+.copy-notes {
+  display: grid;
+  min-width: 0;
+}
+
+.copy-field {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+}
+
+/* Templates: one panel, divided by lines */
+.template-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.template-group + .template-group {
+  border-top: 1px solid var(--color-border);
+}
+
+.template-group-name {
+  padding: var(--space-3) var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.templates {
+  display: grid;
+  flex: 1;
+}
+
+.template {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-2) var(--space-1);
+}
+
+.template + .template {
+  border-top: 1px solid var(--color-border);
+}
+
+.template-text {
+  display: grid;
+  gap: var(--space-half);
+  flex: 1;
+  align-content: start;
+}
+
+.template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.template-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin-top: calc(-1 * var(--space-1));
+}
+
+.template-link .copy-field {
+  margin-bottom: var(--space-1);
+}
+
+@media (min-width: 720px) {
+  .template-group-name {
+    padding: var(--space-3) var(--space-4) var(--space-2);
+  }
+
+  .templates {
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: 1fr;
+  }
+
+  .template {
+    padding: var(--space-3) var(--space-4) var(--space-1);
+  }
+
+  .template:nth-child(2) {
+    border-top: 0;
+  }
+
+  .template:nth-child(even) {
+    border-inline-start: 1px solid var(--color-border);
+  }
+}
+
+/* Both groups side by side: two columns of websites and one of contracts, with equal rows. */
+@media (min-width: 1080px) {
+  .template-groups:has(.template-group + .template-group) {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+  }
+
+  .template-group + .template-group {
+    border-top: 0;
+    border-inline-start: 1px solid var(--color-border);
+  }
+
+  .template-group + .template-group .templates {
+    grid-template-columns: 1fr;
+  }
+
+  .template-group + .template-group .template:nth-child(2) {
+    border-top: 1px solid var(--color-border);
+    border-inline-start: 0;
+  }
 }
 
 .storage-notice {

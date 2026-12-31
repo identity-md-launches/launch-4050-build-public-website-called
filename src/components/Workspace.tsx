@@ -2,7 +2,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { briefSections, briefText } from '../lib/brief';
 import { runChecks } from '../lib/checks';
-import { isTouched, questionsFor } from '../lib/questions';
+import { isTouched, openFields, questionsFor } from '../lib/questions';
 import { reveal } from '../lib/reveal';
 import { formatCount } from '../lib/text';
 import { useFollowBrief } from '../lib/useFollowBrief';
@@ -10,7 +10,7 @@ import type { Subject } from '../lib/types';
 import { LIMITS, TYPE_NAMES } from '../lib/types';
 import { BriefView } from './BriefView';
 import { Dialog } from './Dialog';
-import type { Patch } from './QuestionFields';
+import type { Patch, Warnings } from './QuestionFields';
 import { QuestionFields } from './QuestionFields';
 
 interface WorkspaceProps {
@@ -24,6 +24,8 @@ interface WorkspaceProps {
   leave?: ReactNode;
   /** The preview on Home sits inside the page, so its buttons are not fixed to the screen. */
   embedded?: boolean;
+  /** Missing on Home, where the preview never warns about an empty answer. */
+  warnings?: Warnings;
   /** Extra line above the brief. */
   notice?: ReactNode;
 }
@@ -39,7 +41,8 @@ function focusQuestion(root: HTMLElement | null) {
 }
 
 export function Workspace(props: WorkspaceProps) {
-  const { subject, step, onStep, onChange, finish, leave, embedded = false, notice } = props;
+  const { subject, step, onStep, onChange, finish, leave, embedded = false } = props;
+  const { warnings, notice } = props;
   const questions = questionsFor(subject.type);
   const question = questions[step] ?? questions[0]!;
   const sections = useMemo(() => briefSections(subject), [subject]);
@@ -76,6 +79,12 @@ export function Workspace(props: WorkspaceProps) {
   const count = `${formatCount(text.length)} of ${formatCount(LIMITS[subject.type])}`;
   const Heading = embedded ? 'h2' : 'h1';
 
+  /** An empty answer never blocks Next. Its warning waits for the person to come back. */
+  const next = () => {
+    warnings?.add(openFields(question, subject));
+    onStep(step + 1);
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || isLast || event.nativeEvent.isComposing) return;
     const { target } = event;
@@ -83,7 +92,7 @@ export function Workspace(props: WorkspaceProps) {
     const shortcut = target instanceof HTMLTextAreaElement && (event.ctrlKey || event.metaKey);
     if (question.id === 'args' || !(singleLine || shortcut)) return;
     event.preventDefault();
-    onStep(step + 1);
+    next();
   };
 
   return (
@@ -148,6 +157,7 @@ export function Workspace(props: WorkspaceProps) {
             subject={subject}
             titleId={titleId}
             exampleId={exampleId}
+            warnings={warnings}
             onChange={onChange}
           />
         </div>
@@ -175,11 +185,7 @@ export function Workspace(props: WorkspaceProps) {
             {isLast ? (
               finish
             ) : (
-              <button
-                type="button"
-                className="button button-primary"
-                onClick={() => onStep(step + 1)}
-              >
+              <button type="button" className="button button-primary" onClick={next}>
                 Next
               </button>
             )}

@@ -59,6 +59,8 @@ export type Draft = Subject & {
   edited: string | null;
   /** The generated brief the hand edit started from, or was last kept over. */
   editedFrom: string;
+  /** Id of the template the draft started from. Missing in drafts that did not use one. */
+  template?: string;
 };
 
 export const LIMITS: Record<BriefType, number> = { website: 7000, contract: 5500 };

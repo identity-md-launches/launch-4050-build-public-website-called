@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import type { Patch } from '../components/QuestionFields';
+import { Templates } from '../components/Templates';
 import { Workspace } from '../components/Workspace';
 import { buildHash, guideHash } from '../lib/router';
 import { sampleWebsite } from '../lib/samples';
+import type { Template } from '../lib/templates';
 import type { Draft, Subject } from '../lib/types';
 import { hasAnswers } from '../lib/types';
 
@@ -17,9 +19,14 @@ interface HomeProps {
   contract: Draft;
   /** The visitor asked for Review and landed here, because no question has an answer. */
   nothingToReview: boolean;
+  /** The visitor opened a template link. */
+  linked?: Template;
+  onCloseLinked: () => void;
+  onUse: (template: Template) => void;
 }
 
-export function Home({ website, contract, nothingToReview }: HomeProps) {
+export function Home(props: HomeProps) {
+  const { website, contract, nothingToReview, linked, onCloseLinked, onUse } = props;
   const saved = [
     hasAnswers(website) && 'Website',
     hasAnswers(contract) && 'Smart contract',
@@ -53,6 +60,27 @@ export function Home({ website, contract, nothingToReview }: HomeProps) {
             </p>
           )}
         </div>
+      </section>
+
+      <section className="page-section template-section" aria-labelledby="templates-title">
+        <div className="template-intro">
+          <h2 id="templates-title" className="headline">
+            Start from a template
+          </h2>
+          <p className="lead text">Pick an example and change it to fit your idea.</p>
+          {saved.length === 0 && (
+            <p>
+              No draft yet? Start with Website or Smart contract above, or choose a template.
+            </p>
+          )}
+        </div>
+        <Templates
+          types={['website', 'contract']}
+          drafts={{ website, contract }}
+          onUse={onUse}
+          linked={linked}
+          onCloseLinked={onCloseLinked}
+        />
       </section>
 
       <Preview />

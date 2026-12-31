@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from 'react';
 import type { BriefType } from './types';
 import { questionsFor } from './questions';
+import type { Template } from './templates';
+import { findTemplate } from './templates';
 
 export type Route =
-  | { page: 'home' }
+  | { page: 'home'; template?: Template }
   | { page: 'guide' }
   | { page: 'build'; type: BriefType; step: number }
-  | { page: 'review'; type: BriefType };
+  | { page: 'review'; type: BriefType }
+  | { page: 'shared'; data: string };
 
 const isType = (value: string | undefined): value is BriefType =>
   value === 'website' || value === 'contract';
@@ -15,6 +18,8 @@ const isType = (value: string | undefined): value is BriefType =>
 export function parseHash(hash: string): Route {
   const [page, type, step] = hash.replace(/^#?\/?/, '').split('/');
   if (page === 'guide') return { page };
+  if (page === 'shared') return { page, data: type ?? '' };
+  if (page === 'template') return { page: 'home', template: findTemplate(type) };
   if (page === 'review' && isType(type)) return { page, type };
   if (page === 'build' && isType(type)) {
     const count = questionsFor(type).length;
@@ -24,9 +29,13 @@ export function parseHash(hash: string): Route {
   return { page: 'home' };
 }
 
+/** The public address. Copied links always point here. */
+export const SITE_URL = 'https://briefsmith.imd.site/';
+
 export const homeHash = '#/';
 export const guideHash = '#/guide';
 export const buildHash = (type: BriefType, step: number) => `#/build/${type}/${step + 1}`;
+export const templateLink = (id: string) => `${SITE_URL}#/template/${id}`;
 export const reviewHash = (type: BriefType) => `#/review/${type}`;
 
 export const go = (hash: string) => {

@@ -1,10 +1,15 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BugLink } from '../components/BugLink';
 import { Checklist } from '../components/Checklist';
+import { CopyLink } from '../components/CopyLink';
 import { Dialog } from '../components/Dialog';
 import { StorageNotice } from '../components/StorageNotice';
+import { TemplateNotice } from '../components/TemplateNotice';
 import { briefText } from '../lib/brief';
 import { runChecks } from '../lib/checks';
+import { copyText } from '../lib/copy';
 import { buildHash, homeHash } from '../lib/router';
+import { sharedLink } from '../lib/share';
 import { fileName, formatCount } from '../lib/text';
 import type { Draft } from '../lib/types';
 import { LIMITS } from '../lib/types';
@@ -36,20 +41,7 @@ export function Review({ draft, storageOk, onEdit, onReset }: ReviewProps) {
   };
 
   const copy = async () => {
-    const editor = editorRef.current;
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(text);
-      copied = true;
-    } catch {
-      editor?.focus();
-      editor?.select();
-      try {
-        copied = document.execCommand('copy');
-      } catch {
-        copied = false;
-      }
-    }
+    const copied = await copyText(text, () => editorRef.current);
     setStatus(
       copied
         ? { ok: true, message: 'Brief copied. Paste it into IMD.' }
@@ -59,6 +51,23 @@ export function Review({ draft, storageOk, onEdit, onReset }: ReviewProps) {
           },
     );
   };
+
+  // The link is made before it is asked for. Some browsers only allow copying within the click.
+  const readyLink = useRef<{ draft: Draft; link: string } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void sharedLink(draft).then(
+      (link) => {
+        if (current) readyLink.current = { draft, link };
+      },
+      () => undefined, // The button makes it again and shows the reason.
+    );
+    return () => {
+      current = false;
+    };
+  }, [draft]);
+  const shareLink = () =>
+    readyLink.current?.draft === draft ? readyLink.current.link : sharedLink(draft);
 
   const download = () => {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
@@ -80,6 +89,7 @@ export function Review({ draft, storageOk, onEdit, onReset }: ReviewProps) {
         </a>
       </div>
       {!storageOk && <StorageNotice />}
+      <TemplateNotice id={draft.template} />
 
       <div className="panel review">
         <section className="review-checks" aria-labelledby="checklist-title">
@@ -163,6 +173,26 @@ export function Review({ draft, storageOk, onEdit, onReset }: ReviewProps) {
               IMD runs the official check before you pay. A clean checklist here does not guarantee
               that IMD will accept the request or that the result will be safe.
             </p>
+          </div>
+          <div className="launch">
+            <CopyLink
+              key={text}
+              className="button button-secondary"
+              fieldLabel="Share link"
+              link={shareLink}
+              note={
+                <p className="small muted">
+                  Anyone with this link can read this brief. Remove private details first.
+                  {draft.edited !== null &&
+                    ' The link also holds your answers from the builder, so change those too.'}
+                </p>
+              }
+            >
+              Copy share link
+            </CopyLink>
+          </div>
+          <div>
+            <BugLink />
           </div>
         </section>
       </div>

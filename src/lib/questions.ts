@@ -25,7 +25,8 @@ export type Field =
       kind: 'choice';
       key: FieldKey;
       options: readonly Option[];
-      details?: { when: string; key: FieldKey; label: string };
+      /** `advice` is for a question whose own advice only covers the choice. */
+      details?: { when: string; key: FieldKey; label: string; advice?: string };
     }
   | { kind: 'args' };
 
@@ -220,7 +221,12 @@ const contract: Spec<ContractAnswers>[] = [
         kind: 'choice',
         key: 'funds',
         options: YES_OR_NO,
-        details: { when: 'yes', key: 'withdraw', label: 'Who can withdraw, and when?' },
+        details: {
+          when: 'yes',
+          key: 'withdraw',
+          label: 'Who can withdraw, and when?',
+          advice: 'Say who can withdraw the funds, and when.',
+        },
       },
     ],
     // Yes without withdrawal details has its own item in the checklist.
@@ -349,4 +355,32 @@ export function isTouched(question: Question, subject: Subject): boolean {
       ? subject.type === 'contract' && (subject.answers.args.length > 0 || subject.answers.needsEth)
       : !isBlank(String(answers[field.key] ?? '')),
   );
+}
+
+/** Required fields of this question that are on screen and still empty. */
+export function openFields(question: Question, subject: Subject): FieldKey[] {
+  if (!question.required) return [];
+  const answers = subject.answers as unknown as Record<string, string>;
+  const isOpen = (key: FieldKey) => isBlank(answers[key] ?? '');
+  return question.fields.flatMap((field) => {
+    if (field.kind === 'args') return [];
+    if (isOpen(field.key)) return [field.key];
+    const details = field.kind === 'choice' ? field.details : undefined;
+    return details && answers[field.key] === details.when && isOpen(details.key)
+      ? [details.key]
+      : [];
+  });
+}
+
+/** Fields whose warning an answer settles: those it fills, and the details of a changed choice. */
+export function settledFields(type: BriefType, patch: object): string[] {
+  const filledKeys = Object.entries(patch).flatMap(([key, value]) =>
+    isBlank(String(value)) ? [] : [key],
+  );
+  const details = questions[type].flatMap(({ fields }) =>
+    fields.flatMap((field) =>
+      field.kind === 'choice' && field.details && field.key in patch ? [field.details.key] : [],
+    ),
+  );
+  return [...filledKeys, ...details];
 }

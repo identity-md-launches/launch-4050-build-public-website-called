@@ -5,8 +5,8 @@ interface DialogProps {
   title: string;
   onClose: () => void;
   children: ReactNode;
-  /** "sheet" rises from the bottom edge and fills most of a phone screen. */
-  shape?: 'card' | 'sheet';
+  /** "sheet" rises from the bottom edge and fills most of a phone screen. "wide" fits a brief. */
+  shape?: 'card' | 'sheet' | 'wide';
 }
 
 /** Native modal dialog: it traps focus, closes on Escape and gives focus back. */
@@ -21,7 +21,12 @@ export function Dialog({ title, onClose, children, shape = 'card' }: DialogProps
     dialog.showModal();
     return () => {
       dialog.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
+        opener.focus();
+      } else if (document.activeElement === document.body) {
+        // Opened with the page, by a link. Start from the page's heading instead.
+        document.querySelector<HTMLElement>('[data-page-title]')?.focus({ preventScroll: true });
+      }
     };
   }, []);
 
